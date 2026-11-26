@@ -93,7 +93,16 @@ class MainActivity : ComponentActivity() {
         app.ensureSessionRunning()
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = Color(0xFF0B0E11),
+                    surface = Color(0xFF14191F),
+                    surfaceVariant = Color(0xFF181F26),
+                    onBackground = Color(0xFFF2F5F7),
+                    onSurface = Color(0xFFF2F5F7),
+                    onSurfaceVariant = Color(0xFFB0BEC5),
+                ),
+            ) {
                 val state by app.repository.state.collectAsStateWithLifecycle()
                 val config by app.settings.config.collectAsStateWithLifecycle()
                 var activeTab by remember { mutableStateOf(PhoneTab.DASHBOARD) }
@@ -130,6 +139,7 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     modifier = Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
                     containerColor = Color(0xFF0B0E11),
+                    contentColor = Color(0xFFF2F5F7),
                     bottomBar = {
                         NavigationBar(containerColor = Color(0xFF14191F)) {
                             PhoneTab.entries.forEach { tab ->
@@ -366,7 +376,7 @@ private fun TripsTab(app: HybridApp, context: Context) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(trips, key = { it.id }) { trip ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26))) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26), contentColor = Color(0xFFF2F5F7))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(trip.startedMs))
                             Text("#${trip.id} · ${trip.source} · $dateStr", fontWeight = FontWeight.Bold)
@@ -451,7 +461,7 @@ private fun AdapterTab(
         }
 
         Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26)), modifier = Modifier.fillMaxWidth()) {
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26), contentColor = Color(0xFFF2F5F7)), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Link: ${state.link} (${state.source})", fontWeight = FontWeight.Bold)
                 Text("Throughput: ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · Disabled PIDs: ${state.disabledCommands}", color = Color(0xFFB0BEC5))
@@ -463,7 +473,10 @@ private fun AdapterTab(
         }
 
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Button(onClick = onSelectAdapter) {
                 Text(if (btGranted) "Select Adapter" else "Grant Bluetooth Permission")
             }
@@ -491,12 +504,12 @@ private fun MetricRow(vararg items: Pair<String, String>) {
 private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26)),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26), contentColor = Color(0xFFF2F5F7)),
     ) {
         Column(Modifier.padding(10.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A97A3))
             Spacer(Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFFF2F5F7))
         }
     }
 }
