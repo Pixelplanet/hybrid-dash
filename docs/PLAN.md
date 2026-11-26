@@ -70,9 +70,9 @@ polling, so an unsupported PID costs nothing after the first seconds.
 - Responsive `LayoutMode.COMPACT` layout in `TelemetryCanvasRenderer` for narrow and Coolwalk split-screen surfaces, plus a `"Reconnect"` action in the Android Auto `ActionStrip` and `Drive`/`Thermal`, `Wide 16:9`/`Split 1:1`, `Night`/`Day` preview toggles on the phone dashboard.
 - Guarded with `TemplateConstraintsTest` and `TelemetryCanvasRendererTest`; interactive DHU verification remains pending installation of `extras;google;auto` via Android Studio SDK Manager.
 
-### Phase 5: on the car
-- Release signing, upload the `personal` bundle to Play Internal App Sharing.
-- Run the probe, calibrate, then tune the heuristics listed below.
+### Phase 5: on the car (packaging & signing ready)
+- Externalized release signing (`keystore.properties` / `HYBRIDDASH_KEYSTORE_*` env vars, see `keystore.properties.example`), optional `-PhybridDashAppId=...` override, `app/proguard-rules.pro`, and `docs/RELEASE.md` for keystore creation, Play Internal App Sharing, DHU setup, and first in-car checklist.
+- Owner-side remaining steps: generate `release.jks` + `keystore.properties`, confirm final `applicationId`, upload `:app:bundlePersonalRelease` to Play Internal App Sharing, and verify live on the Corolla + Android Auto head unit (plus follow-up captures for TPMS and cold-start warm-up < 40 °C).
 
 ## Calibration items from MY2022 car captures (2026-11-26)
 
