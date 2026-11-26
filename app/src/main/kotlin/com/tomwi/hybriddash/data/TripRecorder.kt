@@ -1,0 +1,152 @@
+package com.tomwi.hybriddash.data
+
+import com.tomwi.hybriddash.core.domain.model.BrakeEvent
+import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.core.domain.model.LinkState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+
+/**
+ * Records live telemetry samples (1 Hz) and completed brake events into [TripDatabase].
+ * Brief reconnects (`LinkState.ERROR`) keep the current trip open until stopped or disconnected.
+ */
+class TripRecorder(private val db: TripDatabase) {
+    private var activeTripId: Long? = null
+    private var activeSource: String? = null
+    private var lastSampleMs = 0L
+    private var lastLiveMs = 0L
+    private var prevBrakeHistory: List<BrakeEvent> = emptyList()
+    private var maxSpeedKmh = 0.0
+    private var maxIceKw = 0.0
+    private var brakeCount = 0
+    private var regenShareSum = 0.0
+    private var distanceKm = 0.0
+    private var fuelL = 0.0
+    private var avgL100: Double? = null
+
+    suspend fun observe(states: Flow<HybridTelemetryState>) = withContext(Dispatchers.IO) {
+        try {
+            states.collect { state -> onState(state) }
+        } finally {
+            withContext(NonCancellable) { finalizeActiveTrip() }
+        }
+    }
+
+    private fun onState(state: HybridTelemetryState) {
+        when (state.link) {
+            LinkState.LIVE -> {
+                val now = System.currentTimeMillis()
+                if (activeTripId == null || activeSource != state.source) {
+                    finalizeActiveTrip()
+                    activeTripId = db.startTrip(state.source.ifBlank { "Unknown" }, now)
+                    activeSource = state.source
+                    lastSampleMs = 0L
+                    lastLiveMs = now
+                    prevBrakeHistory = state.brakeHistory
+                    maxSpeedKmh = 0.0
+                    maxIceKw = 0.0
+                    brakeCount = 0
+                    regenShareSum = 0.0
+                    distanceKm = 0.0
+                    fuelL = 0.0
+                    avgL100 = null
+                }
+
+                val tripId = activeTripId ?: return
+                lastLiveMs = now
+                state.speedKmh?.let { if (it > maxSpeedKmh) maxSpeedKmh = it }
+                state.iceKw?.let { if (it > maxIceKw) maxIceKw = it }
+                distanceKm = state.tripKm
+                fuelL = state.tripFuelL
+                avgL100 = state.avgL100
+
+                val newEvents = diffNewBrakeEvents(prevBrakeHistory, state.brakeHistory)
+                for (event in newEvents) {
+                    db.insertBrakeEvent(
+                        tripId,
+                        RecordedBrakeEvent(
+                            timestampMs = now,
+                            startSpeedKmh = event.startSpeedKmh,
+                            durationMs = event.durationMs,
+                            regenShare = event.regenShare,
+                        ),
+                    )
+                    brakeCount++
+                    regenShareSum += event.regenShare
+                }
+                prevBrakeHistory = state.brakeHistory
+
+                if (now - lastSampleMs >= SAMPLE_INTERVAL_MS) {
+                    lastSampleMs = now
+                    db.insertSample(
+                        tripId,
+                        TripSample(
+                            timestampMs = now,
+                            speedKmh = state.speedKmh,
+                            iceRpm = state.iceRpm,
+                            iceKw = state.iceKw,
+                            hvKw = state.hvKw,
+                            socPct = state.socPct,
+                            bsfc = state.bsfcGkWh,
+                            coolantC = state.temps.coolantC,
+                            oilC = state.temps.oilC,
+                            hvMaxC = state.temps.hvMaxC,
+                            auxV = state.auxVolts,
+                            auxA = state.auxCurrentA,
+                            brake = state.brake.name,
+                        ),
+                    )
+                    db.updateTripTotals(
+                        tripId = tripId,
+                        endedMs = null,
+                        distanceKm = distanceKm,
+                        fuelL = fuelL,
+                        avgL100 = avgL100,
+                        maxSpeedKmh = maxSpeedKmh,
+                        maxIceKw = maxIceKw,
+                        brakeEvents = brakeCount,
+                        avgRegenShare = if (brakeCount > 0) regenShareSum / brakeCount else null,
+                    )
+                }
+            }
+            LinkState.DISCONNECTED -> finalizeActiveTrip()
+            LinkState.CONNECTING, LinkState.ERROR -> Unit
+        }
+    }
+
+    private fun finalizeActiveTrip() {
+        val tripId = activeTripId ?: return
+        activeTripId = null
+        activeSource = null
+        val endMs = maxOf(lastLiveMs, System.currentTimeMillis())
+        db.updateTripTotals(
+            tripId = tripId,
+            endedMs = endMs,
+            distanceKm = distanceKm,
+            fuelL = fuelL,
+            avgL100 = avgL100,
+            maxSpeedKmh = maxSpeedKmh,
+            maxIceKw = maxIceKw,
+            brakeEvents = brakeCount,
+            avgRegenShare = if (brakeCount > 0) regenShareSum / brakeCount else null,
+        )
+    }
+
+    companion object {
+        private const val SAMPLE_INTERVAL_MS = 1000L
+
+        internal fun diffNewBrakeEvents(prev: List<BrakeEvent>, next: List<BrakeEvent>): List<BrakeEvent> {
+            if (next.isEmpty()) return emptyList()
+            if (prev.isEmpty()) return next
+            val maxOverlap = minOf(prev.size, next.size)
+            for (overlap in maxOverlap downTo 1) {
+                if (prev.subList(prev.size - overlap, prev.size) == next.subList(0, overlap)) {
+                    return next.subList(overlap, next.size)
+                }
+            }
+            return next
+        }
+    }
+}

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class DataSource { SIMULATOR, ADAPTER }
+enum class DataSource { REPLAY, SIMULATOR, ADAPTER }
 
 data class ObdConfig(
     val source: DataSource = DataSource.SIMULATOR,

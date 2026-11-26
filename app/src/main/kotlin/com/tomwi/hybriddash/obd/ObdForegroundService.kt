@@ -20,6 +20,8 @@ import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
+import com.tomwi.hybriddash.core.obd.sim.ReplayElmAdapter
+import com.tomwi.hybriddash.data.TripRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,12 +32,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Owns the active [TelemetrySession] and keeps it alive under a `connectedDevice` foreground notification
- * once `BLUETOOTH_CONNECT` is granted (required on Android 14+ before entering `connectedDevice` foreground).
+ * Owns the active [TelemetrySession] and [TripRecorder], keeping them alive under a `connectedDevice`
+ * foreground notification once `BLUETOOTH_CONNECT` is granted.
  */
 class ObdForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var sessionJob: Job? = null
+    private var recorderJob: Job? = null
     private var notifyJob: Job? = null
     private var isForeground = false
 
@@ -83,6 +86,8 @@ class ObdForegroundService : Service() {
         if (restart) {
             sessionJob?.cancel()
             sessionJob = null
+            recorderJob?.cancel()
+            recorderJob = null
             notifyJob?.cancel()
             notifyJob = null
         }
@@ -90,12 +95,16 @@ class ObdForegroundService : Service() {
         if (sessionJob?.isActive != true) {
             val profile = VehicleProfile.load()
             val transport = when (cfg.source) {
+                DataSource.REPLAY -> ReplayElmAdapter.loadBundled(profile)
                 DataSource.SIMULATOR -> MockElmAdapter(profile)
                 DataSource.ADAPTER -> BluetoothClassicTransport(
                     context = this,
                     address = cfg.deviceAddress!!,
                     description = cfg.deviceName ?: cfg.deviceAddress,
                 )
+            }
+            recorderJob = serviceScope.launch {
+                TripRecorder(app.tripDatabase).observe(app.repository.state)
             }
             sessionJob = serviceScope.launch {
                 TelemetrySession(transport, profile, app.repository).run()
@@ -118,6 +127,8 @@ class ObdForegroundService : Service() {
     private fun stopSessionAndSelf() {
         sessionJob?.cancel()
         sessionJob = null
+        recorderJob?.cancel()
+        recorderJob = null
         notifyJob?.cancel()
         notifyJob = null
         val app = application as HybridApp
@@ -131,6 +142,7 @@ class ObdForegroundService : Service() {
 
     override fun onDestroy() {
         sessionJob?.cancel()
+        recorderJob?.cancel()
         notifyJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()

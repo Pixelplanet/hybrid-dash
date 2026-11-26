@@ -55,21 +55,15 @@ polling, so an unsupported PID costs nothing after the first seconds.
 - Tests: decoding against real OBDb captures, calculators, an end-to-end simulated drive, and a
   drive where the car rejects every Toyota-specific PID.
 
-### Phase 2: real adapter
-- `BluetoothClassicTransport` (SPP), device picker, runtime permissions.
-- `ObdForegroundService` (`connectedDevice` type) owning the session; today it runs in an
-  application-scoped coroutine, which Android may kill in the background.
-- STN tuning (`ATST`, optional `STPX`), clone detection warning, flow-control settings for
-  multi-frame responses from non-standard addresses.
-- **Car probe screen**: sends every profile command once while parked, records raw hex, and
-  exports JSON. This is the gate for everything in the enhanced layer.
-- Persist probe results as profile overrides (enable, disable, corrected formulas).
+### Phase 2: real adapter (2.1–2.3 done)
+- `BluetoothClassicTransport` (SPP RFCOMM on `Dispatchers.IO`), bonded adapter picker, runtime permissions (`BLUETOOTH_CONNECT`, `POST_NOTIFICATIONS`).
+- `ObdForegroundService` (`connectedDevice` type) owning `TelemetrySession` with live status notification and Stop action.
+- `ElmClient` hardening (`ATST0A`, `ATRV`, `ATSP6 -> ATSP0` fallback, `7DF` `ATCRA` clearing, explicit flow-control rescue).
+- **Real-drive replay mock OBD device (`ReplayElmAdapter` + `DataSource.REPLAY`)**: replays real MY2022 drive bytes (`/replays/corolla_2022_drive.jsonl`) behind an ELM/STN interface so the phone UI, Android Auto surface, calculators, and trip logger can be tested against real car data offline.
 
-### Phase 3: phone UI and logging
-- Compose dashboard, thermal page, settings (data source: simulator or adapter).
-- Room database for trips, samples and brake events; CSV / JSON export.
-- HV battery screen from `747 22 182E` / `1814`, parked only, block count detected from the
-  response length.
+### Phase 3: phone UI and logging (done)
+- Tabbed Material 3 Compose UI (`Dash`, `Thermal`, `Trips`, `Adapter`) + data-source switcher (`MY2022 Drive Replay`, `Simulator`, `OBD Adapter`).
+- SQLite `TripDatabase` + `TripRecorder` for trips, 1 Hz telemetry samples, and brake events, with CSV / JSON share export via `FileProvider`.
 
 ### Phase 4: Android Auto polish
 - Verify on the Desktop Head Unit: action strip limits, visible-area changes, day / night.

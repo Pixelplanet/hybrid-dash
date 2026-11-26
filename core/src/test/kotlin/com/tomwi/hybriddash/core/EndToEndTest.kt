@@ -10,6 +10,7 @@ import com.tomwi.hybriddash.core.obd.protocol.ObdResult
 import com.tomwi.hybriddash.core.obd.protocol.ObdSafety
 import com.tomwi.hybriddash.core.obd.sim.DriveSimulator
 import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
+import com.tomwi.hybriddash.core.obd.sim.ReplayElmAdapter
 import com.tomwi.hybriddash.core.obd.signals.Confidence
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
@@ -114,5 +115,31 @@ class EndToEndTest {
         collector.cancel()
         assertTrue(states.any { it.link == LinkState.ERROR })
         assertTrue(states.any { it.link == LinkState.LIVE })
+    }
+
+    @Test fun `bundled MY2022 drive replay drives full stack from real car captures`() = runTest {
+        val repository = TelemetryRepository()
+        val clock = { testScheduler.currentTime }
+        val replay = ReplayElmAdapter.loadBundled(profile, clockMs = clock, latencyMs = 10, speedMultiplier = 4.0)
+        val session = TelemetrySession(replay, profile, repository, clock)
+        val states = mutableListOf<HybridTelemetryState>()
+        val collector = backgroundScope.launch { repository.state.toList(states) }
+        val job = backgroundScope.launch { session.run() }
+        advanceTimeBy(220_000)
+        job.cancel()
+        collector.cancel()
+
+        val live = states.filter { it.link == LinkState.LIVE }
+        assertTrue("Expected high-speed cruise", live.maxOf { it.speedKmh ?: 0.0 } >= 135.0)
+        assertTrue("Expected redline pull", live.maxOf { it.iceKw ?: 0.0 } >= 120.0)
+        assertTrue("Expected regen braking", live.any { it.brake == BrakeState.REGEN })
+        assertTrue("Expected friction braking", live.any { it.brake == BrakeState.FRICTION })
+        val last = live.last()
+        assertTrue("Expected completed brake events", last.brakeHistory.isNotEmpty())
+        assertTrue("Expected HV pack max temp", (last.temps.hvMaxC ?: 0.0) in 10.0..25.0)
+        assertTrue("Expected HV pack min temp", (last.temps.hvMinC ?: 0.0) in 10.0..25.0)
+        assertTrue("Expected 14V bus", (last.auxVolts ?: 0.0) in 14.0..14.6)
+        assertEquals(true, last.dcdcActive)
+        assertEquals(0, last.disabledCommands)
     }
 }

@@ -1,6 +1,8 @@
 package com.tomwi.hybriddash
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -23,34 +27,63 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.data.TripSummary
 import com.tomwi.hybriddash.obd.BondedDevice
 import com.tomwi.hybriddash.obd.DataSource
+import com.tomwi.hybriddash.obd.ObdConfig
 import com.tomwi.hybriddash.obd.bondedBluetoothDevices
 import com.tomwi.hybriddash.obd.hasBluetoothConnectPermission
 import com.tomwi.hybriddash.obd.hasPostNotificationsPermission
 import com.tomwi.hybriddash.render.DashView
 import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** Phone dashboard preview plus data source, Bluetooth permission, and bonded OBD adapter controls. */
+private enum class PhoneTab(val title: String, val badge: String) {
+    DASHBOARD("Dash", "AA"),
+    THERMAL("Thermal", "°C"),
+    TRIPS("Trips", "DB"),
+    ADAPTER("Adapter", "BT"),
+}
+
+/** Phase 3 phone UI: Android Auto canvas preview, thermal & electrical view, SQLite trips/export, and OBD settings. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,10 +94,10 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val state by app.repository.state.collectAsStateWithLifecycle()
                 val config by app.settings.config.collectAsStateWithLifecycle()
-                var view by remember { mutableStateOf(DashView.DRIVE) }
+                var activeTab by remember { mutableStateOf(PhoneTab.DASHBOARD) }
+                var canvasView by remember { mutableStateOf(DashView.DRIVE) }
                 var permVersion by remember { mutableIntStateOf(0) }
                 var showPicker by remember { mutableStateOf(false) }
-                val renderer = remember { TelemetryCanvasRenderer() }
 
                 val btGranted = remember(permVersion) { hasBluetoothConnectPermission(this@MainActivity) }
                 val notifGranted = remember(permVersion) { hasPostNotificationsPermission(this@MainActivity) }
@@ -92,86 +125,59 @@ class MainActivity : ComponentActivity() {
                     if (req.isNotEmpty()) permissionLauncher.launch(req.toTypedArray())
                 }
 
-                Column(
+                Scaffold(
                     modifier = Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
-                ) {
-                    Canvas(
-                        Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable {
-                            view = if (view == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
-                        },
-                    ) {
-                        drawIntoCanvas {
-                            renderer.draw(it.nativeCanvas, Rect(0, 0, size.width.toInt(), size.height.toInt()), state, view, dark = true)
+                    containerColor = Color(0xFF0B0E11),
+                    bottomBar = {
+                        NavigationBar(containerColor = Color(0xFF14191F)) {
+                            PhoneTab.entries.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = activeTab == tab,
+                                    onClick = { activeTab = tab },
+                                    icon = { Text(tab.badge, fontWeight = FontWeight.Bold) },
+                                    label = { Text(tab.title) },
+                                )
+                            }
                         }
-                    }
-
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            "Source: ${state.source} (${state.link})  ·  ${"%.0f".format(state.requestsPerSecond)} req/s  ·  " +
-                                "${state.disabledCommands} PIDs disabled",
-                            color = Color.LightGray,
-                        )
-                        Spacer(Modifier.height(10.dp))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = config.source == DataSource.SIMULATOR,
-                                onClick = {
-                                    app.settings.setSource(DataSource.SIMULATOR)
-                                    app.restartSession()
+                    },
+                ) { innerPadding ->
+                    Column(Modifier.fillMaxSize().padding(innerPadding)) {
+                        when (activeTab) {
+                            PhoneTab.DASHBOARD -> DashboardTab(
+                                state = state,
+                                canvasView = canvasView,
+                                onToggleCanvas = {
+                                    canvasView = if (canvasView == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
                                 },
-                                label = { Text("Simulator") },
                             )
-                            FilterChip(
-                                selected = config.source == DataSource.ADAPTER,
-                                onClick = {
-                                    app.settings.setSource(DataSource.ADAPTER)
-                                    if (!btGranted) {
-                                        requestNeededPermissions()
-                                    } else if (config.deviceAddress == null) {
-                                        showPicker = true
+                            PhoneTab.THERMAL -> ThermalTab(state)
+                            PhoneTab.TRIPS -> TripsTab(app, this@MainActivity)
+                            PhoneTab.ADAPTER -> AdapterTab(
+                                state = state,
+                                config = config,
+                                btGranted = btGranted,
+                                notifGranted = notifGranted,
+                                onSelectSource = { src ->
+                                    app.settings.setSource(src)
+                                    if (src == DataSource.ADAPTER) {
+                                        if (!btGranted) {
+                                            requestNeededPermissions()
+                                        } else if (config.deviceAddress == null) {
+                                            showPicker = true
+                                        } else {
+                                            app.restartSession()
+                                        }
                                     } else {
                                         app.restartSession()
                                     }
                                 },
-                                label = { Text("OBD Adapter") },
-                            )
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-
-                        val adapterLabel = config.deviceName?.let { "$it (${config.deviceAddress})" }
-                            ?: config.deviceAddress
-                            ?: "No adapter selected"
-                        Text("Adapter: $adapterLabel", color = Color.Gray)
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    if (!btGranted) {
-                                        requestNeededPermissions()
-                                    } else {
-                                        showPicker = true
-                                    }
+                                onSelectAdapter = {
+                                    if (!btGranted) requestNeededPermissions() else showPicker = true
                                 },
-                            ) {
-                                Text(if (btGranted) "Select Adapter" else "Grant Bluetooth Permission")
-                            }
-                            OutlinedButton(onClick = { app.restartSession() }) {
-                                Text("Reconnect")
-                            }
-                            OutlinedButton(onClick = { app.stopSession() }) {
-                                Text("Stop")
-                            }
-                        }
-
-                        if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            Spacer(Modifier.height(6.dp))
-                            TextButton(onClick = { requestNeededPermissions() }) {
-                                Text("Allow status notification")
-                            }
+                                onRequestNotif = ::requestNeededPermissions,
+                                onReconnect = { app.restartSession() },
+                                onStop = { app.stopSession() },
+                            )
                         }
                     }
                 }
@@ -193,7 +199,270 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
+@Composable
+private fun DashboardTab(
+    state: HybridTelemetryState,
+    canvasView: DashView,
+    onToggleCanvas: () -> Unit,
+) {
+    val renderer = remember { TelemetryCanvasRenderer() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Canvas(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onToggleCanvas),
+        ) {
+            drawIntoCanvas {
+                renderer.draw(it.nativeCanvas, Rect(0, 0, size.width.toInt(), size.height.toInt()), state, canvasView, dark = true)
+            }
+        }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "${state.source} (${state.link}) · ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · ${state.disabledCommands} disabled",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF8A97A3),
+            )
+            MetricRow(
+                "Speed" to fmt(state.speedKmh, 0, "km/h"),
+                "Warm-up" to (state.warmup?.label ?: "--"),
+                "EV Mode" to if (state.evMode) "EV" else "ICE / Idle",
+            )
+            MetricRow(
+                "ICE Power" to fmt(state.iceKw, 1, "kW"),
+                "BSFC" to fmt(state.bsfcGkWh, 0, "g/kWh"),
+                "Fuel" to fmt(state.instantL100, 1, "L/100"),
+            )
+            MetricRow(
+                "HV Power" to fmt(state.hvKw, 1, "kW"),
+                "SOC" to fmt(state.socPct, 1, "%"),
+                "MG2" to fmt(state.mg2Rpm, 0, "rpm"),
+            )
+            MetricRow(
+                "12 V Bus" to fmt(state.auxVolts, 2, "V"),
+                "12 V Batt" to fmt(state.auxCurrentA, 1, "A"),
+                "DC-DC" to when (state.dcdcActive) {
+                    true -> "ON"
+                    false -> "OFF"
+                    null -> "--"
+                },
+            )
+            MetricRow(
+                "Brake" to state.brake.name,
+                "Trip" to fmt(state.tripKm, 2, "km"),
+                "Avg" to fmt(state.avgL100, 1, "L/100"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThermalTab(state: HybridTelemetryState) {
+    val t = state.temps
+    val items = listOf(
+        "Coolant" to fmt(t.coolantC, 1, "°C"),
+        "Engine Oil" to fmt(t.oilC, 1, "°C"),
+        "Catalyst" to fmt(t.catalystC, 0, "°C"),
+        "Transaxle Oil" to fmt(t.transaxleOilC, 1, "°C"),
+        "MG2 Inverter" to fmt(t.inverterMotorC, 1, "°C"),
+        "Gen Inverter" to fmt(t.inverterGeneratorC, 1, "°C"),
+        "Boost Converter" to fmt(t.boostConverterC, 1, "°C"),
+        "Inverter Coolant" to fmt(t.inverterCoolantC, 1, "°C"),
+        "HV Pack Max" to fmt(t.hvMaxC, 1, "°C"),
+        "HV Pack Min" to fmt(t.hvMinC, 1, "°C"),
+        "HV Fan" to fmt(state.hvFanPct, 0, "%"),
+        "Ambient" to fmt(t.ambientC, 1, "°C"),
+        "12 V Bus" to fmt(state.auxVolts, 2, "V"),
+        "12 V Current" to fmt(state.auxCurrentA, 2, "A"),
+        "DC-DC State" to when (state.dcdcActive) {
+            true -> "Active (READY)"
+            false -> "Off"
+            null -> "--"
+        },
+        "A/C Power" to fmt(state.acKw, 2, "kW"),
+        "Fuel Remaining" to fmt(state.fuelLevelL, 1, "L"),
+        "HV Pack V / A" to "${fmt(state.hvVoltage, 0, "V")} / ${fmt(state.hvCurrentA, 1, "A")}",
+    )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(items.chunked(2)) { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((label, value) in pair) {
+                    MetricCard(label, value, Modifier.weight(1f))
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripsTab(app: HybridApp, context: Context) {
+    val scope = rememberCoroutineScope()
+    var trips by remember { mutableStateOf<List<TripSummary>>(emptyList()) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reload() {
+        trips = withContext(Dispatchers.IO) { app.tripDatabase.listTrips() }
+    }
+
+    LaunchedEffect(Unit) { reload() }
+
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Recorded Trips (${trips.size})", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { scope.launch { reload() } }) {
+                Text("Refresh")
+            }
+        }
+        statusMsg?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A97A3))
+        }
+        Spacer(Modifier.height(8.dp))
+        if (trips.isEmpty()) {
+            Text("No trips recorded yet. Live sessions log automatically.", color = Color(0xFF8A97A3))
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(trips, key = { it.id }) { trip ->
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26))) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(trip.startedMs))
+                            Text("#${trip.id} · ${trip.source} · $dateStr", fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(4.dp))
+                            val avgStr = trip.avgL100?.let { "%.1f L/100".format(Locale.US, it) } ?: "--"
+                            val regenStr = trip.avgRegenShare?.let { "%.0f%% regen".format(Locale.US, it * 100) } ?: "--"
+                            Text(
+                                "${"%.2f".format(Locale.US, trip.distanceKm)} km · $avgStr · max ${"%.0f".format(Locale.US, trip.maxSpeedKmh)} km/h · " +
+                                    "${"%.1f".format(Locale.US, trip.maxIceKw)} kW · ${trip.brakeEvents} brakes ($regenStr)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB0BEC5),
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val file = withContext(Dispatchers.IO) { app.tripDatabase.exportTripCsv(context, trip.id) }
+                                            shareExport(context, file, "text/csv")
+                                            statusMsg = "Exported ${file.name}"
+                                        }
+                                    },
+                                ) { Text("CSV") }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val file = withContext(Dispatchers.IO) { app.tripDatabase.exportTripJson(context, trip.id) }
+                                            shareExport(context, file, "application/json")
+                                            statusMsg = "Exported ${file.name}"
+                                        }
+                                    },
+                                ) { Text("JSON") }
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) { app.tripDatabase.deleteTrip(trip.id) }
+                                            reload()
+                                        }
+                                    },
+                                ) { Text("Delete") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdapterTab(
+    state: HybridTelemetryState,
+    config: ObdConfig,
+    btGranted: Boolean,
+    notifGranted: Boolean,
+    onSelectSource: (DataSource) -> Unit,
+    onSelectAdapter: () -> Unit,
+    onRequestNotif: () -> Unit,
+    onReconnect: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
+        Text("Telemetry Source", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(
+                selected = config.source == DataSource.REPLAY,
+                onClick = { onSelectSource(DataSource.REPLAY) },
+                label = { Text("MY2022 Drive Replay") },
+            )
+            FilterChip(
+                selected = config.source == DataSource.SIMULATOR,
+                onClick = { onSelectSource(DataSource.SIMULATOR) },
+                label = { Text("Simulator") },
+            )
+            FilterChip(
+                selected = config.source == DataSource.ADAPTER,
+                onClick = { onSelectSource(DataSource.ADAPTER) },
+                label = { Text("OBD Adapter") },
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26)), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Link: ${state.link} (${state.source})", fontWeight = FontWeight.Bold)
+                Text("Throughput: ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · Disabled PIDs: ${state.disabledCommands}", color = Color(0xFFB0BEC5))
+                val adapterLabel = config.deviceName?.let { "$it (${config.deviceAddress})" }
+                    ?: config.deviceAddress
+                    ?: "No adapter selected"
+                Text("Paired Adapter: $adapterLabel", color = Color(0xFFB0BEC5))
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onSelectAdapter) {
+                Text(if (btGranted) "Select Adapter" else "Grant Bluetooth Permission")
+            }
+            OutlinedButton(onClick = onReconnect) { Text("Reconnect") }
+            OutlinedButton(onClick = onStop) { Text("Stop") }
+        }
+
+        if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onRequestNotif) { Text("Allow status notification") }
+        }
+    }
+}
+
+@Composable
+private fun MetricRow(vararg items: Pair<String, String>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((label, value) in items) {
+            MetricCard(label, value, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26)),
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A97A3))
+            Spacer(Modifier.height(2.dp))
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 private fun AdapterPickerDialog(
     devices: List<BondedDevice>,
     selectedAddress: String?,
@@ -228,3 +497,16 @@ private fun AdapterPickerDialog(
         },
     )
 }
+
+private fun shareExport(context: Context, file: File, mimeType: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Export ${file.name}"))
+}
+
+private fun fmt(value: Double?, decimals: Int, unit: String): String =
+    if (value == null) "--" else "%.${decimals}f".format(Locale.US, value) + if (unit.isEmpty()) "" else " $unit"
