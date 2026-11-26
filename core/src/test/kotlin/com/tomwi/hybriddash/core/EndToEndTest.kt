@@ -1,0 +1,92 @@
+package com.tomwi.hybriddash.core
+
+import com.tomwi.hybriddash.core.domain.TelemetrySession
+import com.tomwi.hybriddash.core.domain.model.BrakeState
+import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.core.domain.model.LinkState
+import com.tomwi.hybriddash.core.domain.repository.TelemetryRepository
+import com.tomwi.hybriddash.core.obd.protocol.ElmClient
+import com.tomwi.hybriddash.core.obd.protocol.ObdResult
+import com.tomwi.hybriddash.core.obd.protocol.ObdSafety
+import com.tomwi.hybriddash.core.obd.sim.DriveSimulator
+import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
+import com.tomwi.hybriddash.core.obd.signals.Confidence
+import com.tomwi.hybriddash.core.obd.signals.SignalRole
+import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EndToEndTest {
+    private val profile = VehicleProfile.load()
+
+    @Test fun `profile only contains read-only requests and a verified baseline`() {
+        profile.commands.forEach { ObdSafety.requireReadOnly(it.service, it.pid) }
+        assertEquals(profile.commands.size, profile.commands.map { it.key }.toSet().size)
+        val baseline = profile.commands.filter { it.confidence == Confidence.VERIFIED_2022 && it.enabled }
+        val roles = baseline.flatMap { c -> c.signals.mapNotNull { it.role } }.toSet()
+        assertTrue(roles.containsAll(listOf(
+            SignalRole.ICE_RPM, SignalRole.SPEED_KMH, SignalRole.ICE_TORQUE_PCT, SignalRole.ICE_TORQUE_REF_NM,
+            SignalRole.FUEL_RATE_GS, SignalRole.HV_VOLTAGE, SignalRole.HV_CURRENT, SignalRole.HV_SOC, SignalRole.COOLANT_C,
+        )))
+        assertEquals(SignalRole.entries.toSet(), DriveSimulator().values().keys)
+    }
+
+    @Test fun `client refuses anything but read services`() = runTest {
+        val client = ElmClient(MockElmAdapter(profile, clockMs = { testScheduler.currentTime }))
+        client.initialize()
+        assertTrue(client.adapter!!.isStn)
+        for (service in listOf("04", "10", "27", "2E", "2F", "31", "3E")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                kotlinx.coroutines.runBlocking { client.request("7D2", "7DA", service, "1F9A") }
+            }
+        }
+        assertTrue(client.request("7E0", "7E8", "01", "0C") is ObdResult.Data)
+        assertEquals(ObdResult.NoData, client.request("7E0", "7E8", "22", "FFFF"))
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.drive(seconds: Long, unsupported: Set<String> = emptySet()): List<HybridTelemetryState> {
+        val repository = TelemetryRepository()
+        val clock = { testScheduler.currentTime }
+        val session = TelemetrySession(MockElmAdapter(profile, clockMs = clock, unsupported = unsupported), profile, repository, clock)
+        val states = mutableListOf<HybridTelemetryState>()
+        val collector = backgroundScope.launch { repository.state.toList(states) }
+        val job = backgroundScope.launch { session.run() }
+        advanceTimeBy(seconds * 1000)
+        job.cancel()
+        collector.cancel()
+        return states.filter { it.link == LinkState.LIVE }
+    }
+
+    @Test fun `simulated drive produces a full dashboard`() = runTest {
+        val states = drive(280)
+        assertTrue(states.maxOf { it.speedKmh ?: 0.0 } in 88.0..91.0)
+        assertTrue(states.maxOf { it.iceKw ?: 0.0 } > 20)
+        assertTrue(states.any { (it.hvKw ?: 0.0) < -5 })
+        assertTrue(states.any { it.evMode })
+        assertTrue(states.any { it.bsfcGkWh != null && it.bsfcGkWh!! in 200.0..260.0 })
+        assertTrue(states.any { it.brake == BrakeState.REGEN } && states.any { it.brake == BrakeState.FRICTION })
+        val last = states.last()
+        assertTrue(last.brakeHistory.size >= 2)
+        assertTrue(last.avgL100!! in 2.0..12.0)
+        assertTrue(last.warmup != null && last.temps.inverterMotorC != null && last.socPct!! in 30.0..80.0)
+        assertTrue(last.requestsPerSecond > 10)
+        assertEquals(0, last.disabledCommands)
+    }
+
+    @Test fun `baseline dashboard survives a car that rejects every Toyota-specific PID`() = runTest {
+        val enhanced = profile.commands.filter { it.confidence != Confidence.VERIFIED_2022 }.map { it.key }.toSet()
+        val last = drive(60, unsupported = enhanced).last()
+        assertEquals(profile.commands.count { it.enabled && it.key in enhanced && it.tier.name != "ON_DEMAND" }, last.disabledCommands)
+        assertTrue(last.iceKw != null && last.hvKw != null && last.socPct != null && last.fuelRateGs != null)
+        assertEquals(null, last.temps.inverterMotorC)
+        assertEquals(BrakeState.NONE, last.brake)
+    }
+}

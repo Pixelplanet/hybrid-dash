@@ -1,0 +1,96 @@
+package com.tomwi.hybriddash.core.obd.signals
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** What a decoded signal means to the app. Several commands may provide the same role. */
+enum class SignalRole {
+    ICE_RPM, SPEED_KMH, ICE_TORQUE_PCT, ICE_TORQUE_REF_NM, ICE_TORQUE_NM,
+    FUEL_RATE_GS, MAF_GS,
+    HV_VOLTAGE, HV_CURRENT, HV_SOC,
+    ACCEL_PEDAL, MG2_RPM, MG2_TORQUE_NM,
+    BRAKE_PRESSURE_V, REGEN_TORQUE_NM, STOP_LIGHT,
+    COOLANT_C, CATALYST_C, AMBIENT_C, OIL_C,
+    HV_TEMP_MAX_C, HV_TEMP_MIN_C, HV_FAN_PCT,
+    INV_GEN_C, INV_MOTOR_C, BOOST_CONV_C, INV_COOLANT_C, TRANSAXLE_OIL_C,
+    AC_KW, AUX_V, FUEL_LEVEL_L,
+}
+
+@Serializable
+enum class PollTier {
+    @SerialName("fast") FAST,
+    @SerialName("medium") MEDIUM,
+    @SerialName("slow") SLOW,
+    @SerialName("ondemand") ON_DEMAND,
+}
+
+@Serializable
+enum class Confidence {
+    @SerialName("verified_2022") VERIFIED_2022,
+    @SerialName("sibling_tested") SIBLING_TESTED,
+    @SerialName("unverified") UNVERIFIED,
+}
+
+/** OBDb v3 `fmt`: `value = raw * mul / div + add`, `bix` counted from the first byte after the PID echo. */
+@Serializable
+data class SignalFormat(
+    val bix: Int = 0,
+    val len: Int,
+    val mul: Double = 1.0,
+    val div: Double = 1.0,
+    val add: Double = 0.0,
+    val sign: Boolean = false,
+    val unit: String = "",
+    val nullmin: Double? = null,
+    val nullmax: Double? = null,
+)
+
+@Serializable
+data class Signal(
+    val id: String,
+    val name: String = id,
+    val fmt: SignalFormat,
+    val role: SignalRole? = null,
+)
+
+@Serializable
+data class ObdCommand(
+    val hdr: String,
+    val rax: String,
+    val cmd: Map<String, String>,
+    val tier: PollTier,
+    val confidence: Confidence,
+    val enabled: Boolean = true,
+    val source: String = "",
+    val note: String? = null,
+    val signals: List<Signal>,
+) {
+    val service: String get() = cmd.keys.single()
+    val pid: String get() = cmd.values.single()
+    val request: String get() = service + pid
+    val key: String get() = "$hdr.$request"
+    val dataLength: Int get() = (signals.maxOf { it.fmt.bix + it.fmt.len } + 7) / 8
+}
+
+@Serializable
+data class VehicleProfile(
+    val id: String,
+    val name: String,
+    val license: String = "",
+    val commands: List<ObdCommand>,
+) {
+    companion object {
+        const val COROLLA_2022_20L = "corolla_2022_20l"
+        private val json = Json { ignoreUnknownKeys = true }
+
+        fun parse(text: String): VehicleProfile = json.decodeFromString(serializer(), text)
+
+        fun load(id: String = COROLLA_2022_20L): VehicleProfile {
+            val stream = requireNotNull(VehicleProfile::class.java.getResourceAsStream("/profiles/$id.json")) {
+                "Profile $id not bundled"
+            }
+            return parse(stream.use { it.readBytes().decodeToString() })
+        }
+    }
+}

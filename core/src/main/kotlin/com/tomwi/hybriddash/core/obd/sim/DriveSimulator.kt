@@ -1,0 +1,116 @@
+package com.tomwi.hybriddash.core.obd.sim
+
+import com.tomwi.hybriddash.core.obd.signals.SignalRole
+import com.tomwi.hybriddash.core.obd.signals.SignalRole.*
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.pow
+
+/**
+ * A small longitudinal model of a Corolla 2.0L hybrid driving a looping route: cold start, ICE acceleration,
+ * cruise, regenerative slowing, a hard friction stop and an EV crawl. Values are plausible, not calibrated.
+ */
+class DriveSimulator(private val ambientC: Double = 20.0) {
+    private val route = listOf(
+        0.0 to 0.0, 8.0 to 0.0, 18.0 to 50.0, 33.0 to 50.0, 45.0 to 90.0, 65.0 to 90.0, 75.0 to 62.0,
+        90.0 to 45.0, 95.0 to 0.0, 101.0 to 0.0, 109.0 to 30.0, 119.0 to 30.0, 127.0 to 0.0, 132.0 to 0.0,
+    )
+    private val loopS = route.last().first
+
+    private var t = 0.0
+    private var kmh = 0.0
+    private var soc = 55.0
+    private var coolant = ambientC
+    private var catalyst = ambientC
+    private var inverter = ambientC + 10
+    private var hvTemp = ambientC + 6
+    private var iceOn = false
+    private var iceKw = 0.0
+    private var rpm = 0.0
+    private var torque = 0.0
+    private var fuelGs = 0.0
+    private var hvKw = 0.0
+    private var volts = 216.0
+    private var amps = 0.0
+    private var pedal = 0.0
+    private var frictionN = 0.0
+    private var regenN = 0.0
+    private var stopLight = false
+
+    private fun speedAt(time: Double): Double {
+        val x = time % loopS
+        val i = route.indexOfLast { it.first <= x }.coerceAtMost(route.size - 2)
+        val (t0, v0) = route[i]
+        val (t1, v1) = route[i + 1]
+        return v0 + (v1 - v0) * (x - t0) / (t1 - t0)
+    }
+
+    fun advance(seconds: Double) {
+        var left = seconds.coerceIn(0.0, 10.0)
+        while (left > 1e-6) {
+            val dt = min(left, 0.1)
+            step(dt)
+            left -= dt
+        }
+    }
+
+    private fun step(dt: Double) {
+        kmh = speedAt(t)
+        val v = kmh / 3.6
+        val a = if ((t % loopS) + dt >= loopS) 0.0 else (speedAt(t + dt) / 3.6 - v) / dt
+        t += dt
+        val resistN = if (v > 0.1) 0.01 * MASS_KG * 9.81 + 0.39 * v * v else 0.0
+        val forceN = MASS_KG * a + resistN
+        val cold = coolant < 40
+        if (forceN >= 0) {
+            val demand = forceN * v / 1000 / 0.9 + ACCESSORY_KW
+            iceOn = cold || soc < 42 || demand > (if (iceOn) 4.0 else 10.0)
+            iceKw = if (iceOn) maxOf(demand + ((55 - soc) * 0.4).coerceIn(0.0, 6.0), 4.0) else 0.0
+            hvKw = demand - iceKw
+            regenN = 0.0
+            frictionN = 0.0
+            pedal = (demand / 60 * 100).coerceIn(0.0, 100.0)
+        } else {
+            val capN = if (v > 0.1) 25_000 / v else 0.0
+            regenN = min(-forceN, capN) * ((kmh - 6) / 8).coerceIn(0.0, 1.0)
+            frictionN = -forceN - regenN
+            iceOn = cold
+            iceKw = if (iceOn) 4.0 else 0.0
+            hvKw = ACCESSORY_KW - regenN * v / 1000 * 0.85 - iceKw * 0.9
+            pedal = 0.0
+        }
+        stopLight = v > 0.3 && (a < -0.5 || frictionN > 50)
+        rpm = if (iceOn) (1000 + iceKw * 38).coerceAtMost(5000.0) else 0.0
+        torque = if (iceOn) iceKw * 9549 / rpm else 0.0
+        fuelGs = iceKw * (212 + ((torque - 150) / 150).pow(2) * 90 + (if (cold) 25 else 0)) / 3600
+        val openCircuit = 216 + (soc - 50) * 0.5
+        amps = hvKw * 1000 / openCircuit
+        volts = openCircuit - amps * 0.12
+        soc = (soc - amps * dt / 3600 / PACK_AH * 100).coerceIn(30.0, 80.0)
+        coolant = (coolant + (iceKw * 0.035 - (coolant - ambientC) * 0.002) * dt).coerceAtMost(90.0)
+        catalyst += ((if (iceOn) 650.0 else maxOf(ambientC, min(catalyst, 350.0))) - catalyst) * 0.02 * dt
+        inverter += (ambientC + 20 + abs(hvKw) * 0.8 - inverter) * 0.05 * dt
+        hvTemp += (amps * amps * 2e-6 - (hvTemp - ambientC - 6) * 0.0005) * dt
+    }
+
+    /** Current value of every signal role the car could report. */
+    fun values(): Map<SignalRole, Double> = mapOf(
+        ICE_RPM to rpm, SPEED_KMH to kmh, ICE_TORQUE_PCT to torque / TORQUE_REF_NM * 100, ICE_TORQUE_REF_NM to TORQUE_REF_NM,
+        ICE_TORQUE_NM to torque, FUEL_RATE_GS to fuelGs, MAF_GS to fuelGs * 14.7,
+        HV_VOLTAGE to volts, HV_CURRENT to amps, HV_SOC to soc, ACCEL_PEDAL to pedal,
+        MG2_RPM to kmh * 72, MG2_TORQUE_NM to hvKw * 0.9 * 9549 / maxOf(kmh * 72, 300.0),
+        BRAKE_PRESSURE_V to (0.5 + frictionN / 1500).coerceAtMost(4.5), REGEN_TORQUE_NM to regenN * 0.32,
+        STOP_LIGHT to if (stopLight) 1.0 else 0.0,
+        COOLANT_C to coolant, CATALYST_C to catalyst, AMBIENT_C to ambientC, OIL_C to coolant - 3,
+        HV_TEMP_MAX_C to hvTemp + 1, HV_TEMP_MIN_C to hvTemp - 1, HV_FAN_PCT to if (hvTemp > 35) 30.0 else 0.0,
+        INV_GEN_C to inverter - 2, INV_MOTOR_C to inverter, BOOST_CONV_C to inverter - 4, INV_COOLANT_C to inverter - 8,
+        TRANSAXLE_OIL_C to inverter + 5, AC_KW to 0.4, AUX_V to 14.1, FUEL_LEVEL_L to 31.5,
+    )
+
+    private companion object {
+        const val MASS_KG = 1500.0
+        const val ACCESSORY_KW = 0.5
+        const val PACK_AH = 6.5
+        const val TORQUE_REF_NM = 190.0
+    }
+}
