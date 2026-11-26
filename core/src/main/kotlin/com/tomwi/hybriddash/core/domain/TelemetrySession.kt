@@ -7,11 +7,11 @@ import com.tomwi.hybriddash.core.obd.polling.PollingScheduler
 import com.tomwi.hybriddash.core.obd.protocol.ElmClient
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.transport.ObdTransport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
-import java.io.IOException
 
 /** Owns one adapter connection: connect, initialise, poll, publish, and reconnect with backoff on I/O errors. */
 class TelemetrySession(
@@ -37,7 +37,9 @@ class TelemetrySession(
                     repository.publish(assembler.update(values, clockMs(), scheduler.stats))
                     yield()
                 }
-            } catch (e: IOException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 repository.publish(repository.state.value.copy(link = LinkState.ERROR))
             } finally {
                 withContext(NonCancellable) { transport.close() }

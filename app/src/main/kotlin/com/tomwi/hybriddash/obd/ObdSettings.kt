@@ -1,0 +1,85 @@
+package com.tomwi.hybriddash.obd
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+enum class DataSource { SIMULATOR, ADAPTER }
+
+data class ObdConfig(
+    val source: DataSource = DataSource.SIMULATOR,
+    val deviceAddress: String? = null,
+    val deviceName: String? = null,
+)
+
+data class BondedDevice(val name: String, val address: String)
+
+fun hasBluetoothConnectPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+fun hasPostNotificationsPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+@SuppressLint("MissingPermission")
+fun bondedBluetoothDevices(context: Context): List<BondedDevice> {
+    if (!hasBluetoothConnectPermission(context)) return emptyList()
+    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
+    val devices = adapter.bondedDevices.orEmpty()
+    return devices
+        .map { BondedDevice(name = it.name?.ifBlank { null } ?: it.address, address = it.address) }
+        .sortedWith(
+            compareByDescending<BondedDevice> {
+                val upper = it.name.uppercase()
+                upper.contains("OBD") || upper.contains("STN") || upper.contains("LX") || upper.contains("VLINKER")
+            }.thenBy { it.name },
+        )
+}
+
+/** Stores whether the app reads from the simulator or a bonded Bluetooth SPP OBD adapter. */
+class ObdSettings(context: Context) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val _config = MutableStateFlow(load())
+    val config: StateFlow<ObdConfig> = _config.asStateFlow()
+
+    private fun load(): ObdConfig {
+        val sourceName = prefs.getString(KEY_SOURCE, DataSource.SIMULATOR.name)
+        val source = runCatching { DataSource.valueOf(sourceName ?: DataSource.SIMULATOR.name) }
+            .getOrDefault(DataSource.SIMULATOR)
+        return ObdConfig(
+            source = source,
+            deviceAddress = prefs.getString(KEY_ADDRESS, null),
+            deviceName = prefs.getString(KEY_NAME, null),
+        )
+    }
+
+    fun setSource(source: DataSource) {
+        prefs.edit { putString(KEY_SOURCE, source.name) }
+        _config.value = _config.value.copy(source = source)
+    }
+
+    fun selectAdapter(address: String, name: String?) {
+        prefs.edit {
+            putString(KEY_ADDRESS, address)
+            putString(KEY_NAME, name)
+            putString(KEY_SOURCE, DataSource.ADAPTER.name)
+        }
+        _config.value = ObdConfig(source = DataSource.ADAPTER, deviceAddress = address, deviceName = name)
+    }
+
+    private companion object {
+        const val PREFS_NAME = "hybriddash_obd_prefs"
+        const val KEY_SOURCE = "data_source"
+        const val KEY_ADDRESS = "adapter_address"
+        const val KEY_NAME = "adapter_name"
+    }
+}

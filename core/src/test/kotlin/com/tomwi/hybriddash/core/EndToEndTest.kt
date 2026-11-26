@@ -13,6 +13,8 @@ import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
 import com.tomwi.hybriddash.core.obd.signals.Confidence
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
+import com.tomwi.hybriddash.core.obd.transport.ObdTransport
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -88,5 +90,29 @@ class EndToEndTest {
         assertTrue(last.iceKw != null && last.hvKw != null && last.socPct != null && last.fuelRateGs != null)
         assertEquals(null, last.temps.inverterMotorC)
         assertEquals(BrakeState.NONE, last.brake)
+    }
+
+    @Test fun `session recovers into LIVE after initial IOException`() = runTest {
+        val delegate = MockElmAdapter(profile, clockMs = { testScheduler.currentTime })
+        var attempts = 0
+        val flaky = object : ObdTransport {
+            override val description = "FlakyAdapter"
+            override suspend fun connect() {
+                if (attempts++ == 0) throw IOException("RFCOMM connect failed")
+                delegate.connect()
+            }
+            override suspend fun exchange(command: String, timeoutMs: Long) = delegate.exchange(command, timeoutMs)
+            override suspend fun close() = delegate.close()
+        }
+        val repository = TelemetryRepository()
+        val session = TelemetrySession(flaky, profile, repository) { testScheduler.currentTime }
+        val states = mutableListOf<HybridTelemetryState>()
+        val collector = backgroundScope.launch { repository.state.toList(states) }
+        val job = backgroundScope.launch { session.run() }
+        advanceTimeBy(4_000)
+        job.cancel()
+        collector.cancel()
+        assertTrue(states.any { it.link == LinkState.ERROR })
+        assertTrue(states.any { it.link == LinkState.LIVE })
     }
 }
