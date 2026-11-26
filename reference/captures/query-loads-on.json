@@ -1,0 +1,180 @@
+{
+  "schema_version": 1,
+  "started_at": "2026-11-26T17:46:24.676965+00:00",
+  "port": "COM5",
+  "set": "query",
+  "tag": "ready-loads-on-extra",
+  "adapter": {
+    "atz": [
+      "ELM327 V1.4B"
+    ],
+    "init_responses": {
+      "ATE0": "OK",
+      "ATL0": "OK",
+      "ATS0": "OK",
+      "ATH1": "OK",
+      "ATSP6": "OK",
+      "ATCAF1": "OK",
+      "ATAT1": "OK",
+      "ATST19": "OK"
+    },
+    "warnings": [],
+    "ati": "ELM327 V1.4B",
+    "sti": "STN1155 V5.6.15",
+    "stdi": "OBDLINK LX BT R2.1",
+    "atrv": "14.2V",
+    "atdpn": "6",
+    "is_stn": true
+  },
+  "commands": [
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "106E",
+      "request": "22106E",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA0462106E04\r\r>",
+      "outcome": "data",
+      "payload_hex": "62106E04",
+      "data_hex": "04",
+      "decoded": {
+        "COROLLAHYBRID_AC_POWER_CONS": {
+          "value": 0.2,
+          "raw": 4,
+          "unit": "kilowatts"
+        }
+      },
+      "elapsed_ms": 134.31
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1F9A",
+      "request": "221F9A",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA1009621F9A0E0040\r7DA21C0FFD300000000\r\r>",
+      "outcome": "data",
+      "payload_hex": "621F9A0E0040C0FFD3",
+      "data_hex": "0E0040C0FFD3",
+      "decoded": {
+        "COROLLAHYBRID_HVBAT_V": {
+          "value": 259.0,
+          "raw": 16576,
+          "unit": "volts"
+        },
+        "COROLLAHYBRID_HVBAT_C": {
+          "value": -4.5,
+          "raw": -45,
+          "unit": "amps"
+        }
+      },
+      "elapsed_ms": 143.95
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7EA",
+      "service": "01",
+      "pid": "9A",
+      "request": "019A",
+      "source": "SAEJ1979",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7EA1008419A0E0040C0\r7EE1008419A060040C0\r7EA21FFCE0000000000\r7EE21FFD30000000000\r\r>",
+      "outcome": "data",
+      "payload_hex": "419A0E0040C0FFCE",
+      "data_hex": "0E0040C0FFCE",
+      "decoded": {
+        "HEV_BATT_V": {
+          "value": 259.0,
+          "raw": 16576,
+          "unit": "volts"
+        },
+        "HEV_BATT_A": {
+          "value": -5.0,
+          "raw": -50,
+          "unit": "amps"
+        }
+      },
+      "elapsed_ms": 174.83
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1002",
+      "request": "221002",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA056210022D84\r\r>",
+      "outcome": "data",
+      "payload_hex": "6210022D84",
+      "data_hex": "2D84",
+      "decoded": {
+        "COROLLAHYBRID_AUX_BAT_V": {
+          "value": 14.21544,
+          "raw": 11652,
+          "unit": "volts"
+        }
+      },
+      "elapsed_ms": 63.55
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1F42",
+      "request": "221F42",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA05621F423729\r\r>",
+      "outcome": "data",
+      "payload_hex": "621F423729",
+      "data_hex": "3729",
+      "decoded": {
+        "COROLLAHYBRID_12V_BAT_V_SMOOTHED": {
+          "value": 14.121,
+          "raw": 14121,
+          "unit": "volts"
+        }
+      },
+      "elapsed_ms": 66.45
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1076",
+      "request": "221076",
+      "source": "Lexus-UX",
+      "fcm1_hint": true,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA056210760F03\r\r>",
+      "outcome": "data",
+      "payload_hex": "6210760F03",
+      "data_hex": "0F03",
+      "decoded": {
+        "UX_READY": {
+          "value": 1.0,
+          "raw": 1,
+          "unit": "noyes"
+        }
+      },
+      "elapsed_ms": 65.31
+    }
+  ],
+  "completed_at": "2026-11-26T17:46:24.676984+00:00"
+}

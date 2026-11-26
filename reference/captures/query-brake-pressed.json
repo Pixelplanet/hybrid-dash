@@ -1,0 +1,190 @@
+{
+  "schema_version": 1,
+  "started_at": "2026-11-26T17:50:39.542931+00:00",
+  "port": "COM5",
+  "set": "query",
+  "tag": "brake-pressed",
+  "adapter": {
+    "atz": [
+      "ELM327 V1.4B"
+    ],
+    "init_responses": {
+      "ATE0": "OK",
+      "ATL0": "OK",
+      "ATS0": "OK",
+      "ATH1": "OK",
+      "ATSP6": "OK",
+      "ATCAF1": "OK",
+      "ATAT1": "OK",
+      "ATST19": "OK"
+    },
+    "warnings": [],
+    "ati": "ELM327 V1.4B",
+    "sti": "STN1155 V5.6.15",
+    "stdi": "OBDLINK LX BT R2.1",
+    "atrv": "14.4V",
+    "atdpn": "6",
+    "is_stn": true
+  },
+  "commands": [
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "service": "21",
+      "pid": "1F",
+      "request": "211F",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7B805611FC02000\r\r>",
+      "outcome": "data",
+      "payload_hex": "611FC02000",
+      "data_hex": "C02000",
+      "decoded": {
+        "COROLLAHYBRID_STOP_LIGHT_SW": {
+          "value": 1.0,
+          "raw": 1,
+          "unit": "offon"
+        }
+      },
+      "elapsed_ms": 266.05
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "service": "21",
+      "pid": "3C",
+      "request": "213C",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7B803613C00\r\r>",
+      "outcome": "data",
+      "payload_hex": "613C00",
+      "data_hex": "00",
+      "decoded": {
+        "COROLLAHYBRID_STOP_LIGHT_RELAY": {
+          "value": 0.0,
+          "raw": 0,
+          "unit": "offon"
+        }
+      },
+      "elapsed_ms": 194.9
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "service": "21",
+      "pid": "A3",
+      "request": "21A3",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7B80661A300442C4D\r\r>",
+      "outcome": "data",
+      "payload_hex": "61A300442C4D",
+      "data_hex": "00442C4D",
+      "decoded": {
+        "COROLLAHYBRID_SLA_SOLENOID_CURRENT": {
+          "value": 0.0,
+          "raw": 0,
+          "unit": "milliamps"
+        },
+        "COROLLAHYBRID_SLR_SOLENOID_CURRENT": {
+          "value": 68.0,
+          "raw": 68,
+          "unit": "milliamps"
+        },
+        "COROLLAHYBRID_SSC_SOLENOID_CURRENT": {
+          "value": 44.0,
+          "raw": 44,
+          "unit": "milliamps"
+        },
+        "COROLLAHYBRID_SCC_SOLENOID_CURRENT": {
+          "value": 77.0,
+          "raw": 77,
+          "unit": "milliamps"
+        }
+      },
+      "elapsed_ms": 164.77
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "service": "21",
+      "pid": "48",
+      "request": "2148",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7B806614800000000\r\r>",
+      "outcome": "data",
+      "payload_hex": "614800000000",
+      "data_hex": "00000000",
+      "decoded": {
+        "COROLLAHYBRID_FR_REGEN_OPERATION": {
+          "value": 0.0,
+          "raw": 0,
+          "unit": "newtonMeters"
+        }
+      },
+      "elapsed_ms": 78.62
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "service": "21",
+      "pid": "58",
+      "request": "2158",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7B803615800\r\r>",
+      "outcome": "data",
+      "payload_hex": "615800",
+      "data_hex": "00",
+      "decoded": {
+        "COROLLAHYBRID_REGEN_COOPERATION": {
+          "value": 0.0,
+          "raw": 0,
+          "unit": "offon"
+        }
+      },
+      "elapsed_ms": 64.89
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "service": "21",
+      "pid": "1D",
+      "request": "211D",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7B803611D20\r\r>",
+      "outcome": "data",
+      "payload_hex": "611D20",
+      "data_hex": "20",
+      "decoded": {
+        "COROLLAHYBRID_RESERVOIR_WARNING_SW": {
+          "value": 0.0,
+          "raw": 0,
+          "unit": "offon"
+        },
+        "COROLLAHYBRID_MAIN_IDLE_SW": {
+          "value": 1.0,
+          "raw": 1,
+          "unit": "offon"
+        }
+      },
+      "elapsed_ms": 64.86
+    }
+  ],
+  "completed_at": "2026-11-26T17:50:39.542947+00:00"
+}

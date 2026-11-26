@@ -80,18 +80,28 @@ polling, so an unsupported PID costs nothing after the first seconds.
 - Release signing, upload the `personal` bundle to Play Internal App Sharing.
 - Run the probe, calibrate, then tune the heuristics listed below.
 
-## Calibration items that need the car
+## Calibration items from MY2022 car captures (2026-11-26)
 
-| Item | Why it is open |
+Captured on VIN `SB1Z53BE00E096108` with OBDLink LX (`STN1155 V5.6.15`) in `reference/captures/` (`probe-all-20261126-184241.json`, `probe-dcdc-*`, `log-20261126-185446.csv`, `log-20261126-191131.csv` + `.raw.jsonl`):
+
+| Item | Finding |
 | --- | --- |
-| Sign of `01 9A` current | The app assumes positive means discharge, as on Toyota's `22 1F9A`. |
-| Which enhanced PIDs answer | None are confirmed on a MY2022 2.0L. |
-| Brake pressure resting voltage | `BrakeCoachConfig.frictionThresholdV` (0.8 V) is a guess. |
-| Unit of `7D2 22 1069` | OBDb labels it kW, Toyota usually reports Nm. Disabled for now. |
-| Warm-up thresholds | S1-S4 is inferred from coolant temperature and engine stops (40 / 70 C). |
-| BSFC colour bands | 225 / 235 / 245 g/kWh, to be compared with real cruise values. |
-| Poll rate | The simulator assumes 20 ms per request; real STN throughput decides the tiers. |
-| HV pack layout | NiMH or Li-ion and the block count are unknown until `747 22 182E` answers. |
+| Mode 01 addressing | Physical `7E0`/`7E2` return `NO DATA`; functional `7DF` answers all 13 baseline Mode 01 PIDs (`7E8`, `7EA`, `7EE`). |
+| Sign of `01 9A` / `22 1F9A` current | Confirmed: `+` = discharge (up to `+115.2 A`), `-` = regen (down to `-100.8 A`). `7DF 019A` and `7D2 221F9A` agree within `~0.02 V` / `~0.4 A`. |
+| Which enhanced PIDs answer | `28/35` profile PIDs + `120` total sibling PIDs answered (`7D2`, `7B0`, `7C0`, `700`, `7C4`). Unsupported: `7B0 2107` (NRC `0x12`), `7D2 221829`/`182A` (NRC `0x31`), `7E0 2149`, `700 22F19D`, `747 22182E`/`221814` (`no_data`), MY2025 DC-DC `7D2 22111C..111F` (NRC `0x31`). |
+| Brake Coach & friction signal | `7B0 2107` is unsupported, but `7B0 21A3` (`SLA`/`SLR`/`SSC`/`SCC` brake solenoid currents) + `7B0 2158` (`REGEN_COOPERATION`) + `7B0 211F` (`STOP_LIGHT`) separate regen from friction (`SLA` jumps to `45–67 mA` and `SLR` to `127 mA` on hydraulic/friction braking vs `SLA=0`, `SLR=35–36 mA` in pure regen). |
+| Unit of `7D2 22 1069` | Confirmed torque/Nm-scale (`0` to `-175.38`, ~3x `MG2_TQ`), not kW. `7B0 2148` reports `0..35 Nm`. |
+| Peak power & redline | Drive #2 captured `128.61 kW` ICE at `6000 RPM` and `143.27 kW` combined (`ICE + HV`); MG2 up to `13,024 RPM`, `-62.88..159.00 Nm`. |
+| BSFC colour bands | Steady cruise (`ICE >= 5 kW`, `>= 40 km/h`): `p50 = 223.9–226.9 g/kWh` (`p25–p75` `209–242`). `225 / 235 / 245 g/kWh` bands fit well. |
+| Warm-up thresholds | Needs cold-start (< 40 C) capture; both drives started at `50–57 C` and reached `87–88 C`. |
+| Poll rate | OBDLink LX sustained `13.4–14.3 req/s` (`0` reconnects, `0` dropped PIDs across 1,316 drive cycles). |
+| HV pack temps & layout | `747` is absent; `7D2 221814` returns 3 HV battery temp sensors (OBDb formula outputs F, `35.4–66.2 F` = `1.9–19.0 C` — convert to C in `build_profile.py`). |
+| DC-DC / 12 V status | `7DF 0142` (`14.21–14.40 V` in READY vs `10.36 V` in IG-ON), `7D2 2215F7` (`+1.7–1.8 A` charging in READY vs `-56.25 A` in IG-ON), `7D2 2215EE`/`15F8`, `7D2 221076` (`READY` flag `1` vs `0`). |
+
+### Open item: TPMS tire pressures
+- The owner's **Tire Assistant** app reads live tire pressures over the exact same OBDLink LX adapter on this MY2022 car.
+- However, OBDb's `750` (`ATCEA2A`) commands (`221005`, `221004`, `222021`, `2130`, `2116`, `2115`) all returned `NO DATA` even with `ATST64` (400 ms) and open `ATCRA`, and `221005`/`2130` without `ATCEA` also returned `NO DATA`.
+- Follow-up needed: identify the exact CAN header, extended address / framing (`ATCAF0` / `2110` / `2113` / alternate ECU ID), and formulas that Tire Assistant uses on E210 MY2022.
 
 ## Decisions needed from you
 

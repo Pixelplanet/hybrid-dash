@@ -1,0 +1,339 @@
+{
+  "schema_version": 1,
+  "started_at": "2026-11-26T17:54:49.353219+00:00",
+  "completed_at": null,
+  "tag": "drive-cal",
+  "port": "COM5",
+  "from_probe": [
+    "reference\\captures\\probe-all-20261126-184241.json"
+  ],
+  "include_dcdc": false,
+  "include_ondemand": false,
+  "adapter": {
+    "atz": [
+      "ELM327 V1.4B"
+    ],
+    "init_responses": {
+      "ATE0": "OK",
+      "ATL0": "OK",
+      "ATS0": "OK",
+      "ATH1": "OK",
+      "ATSP6": "OK",
+      "ATCAF1": "OK",
+      "ATAT1": "OK",
+      "ATST19": "OK",
+      "ATST0A": "OK"
+    },
+    "warnings": [],
+    "ati": "ELM327 V1.4B",
+    "sti": "STN1155 V5.6.15",
+    "stdi": "OBDLINK LX BT R2.1",
+    "atrv": "14.4V",
+    "atdpn": "6",
+    "is_stn": true
+  },
+  "protocol_fallback": null,
+  "commands": [
+    {
+      "hdr": "700",
+      "rax": "708",
+      "eax": null,
+      "request": "221F5C",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "eax": null,
+      "request": "211F",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "eax": null,
+      "request": "213C",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "eax": null,
+      "request": "2148",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "eax": null,
+      "request": "2158",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7B0",
+      "rax": "7B8",
+      "eax": null,
+      "request": "21A3",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7C0",
+      "rax": "7C8",
+      "eax": null,
+      "request": "221022",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221040",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221061",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221069",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "22106E",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2210A1",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2210A4",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2210A5",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2210A7",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2210B0",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2210B2",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2215EE",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2215F7",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "2215F8",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221802",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221814",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221F5B",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "eax": null,
+      "request": "221F9A",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "0105",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "010C",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "010D",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "0110",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "013C",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "0142",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "0146",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7EA",
+      "eax": null,
+      "request": "0149",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7EA",
+      "eax": null,
+      "request": "015B",
+      "tier": "medium",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "0162",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "0163",
+      "tier": "slow",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7EA",
+      "eax": null,
+      "request": "019A",
+      "tier": "fast",
+      "explicit_fc": false
+    },
+    {
+      "hdr": "7DF",
+      "rax": "7E8",
+      "eax": null,
+      "request": "019D",
+      "tier": "fast",
+      "explicit_fc": false
+    }
+  ],
+  "cycles": 0,
+  "total_requests": 0,
+  "avg_req_per_sec": 0.0,
+  "reconnects": 0,
+  "dropped": []
+}

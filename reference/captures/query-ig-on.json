@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "started_at": "2026-11-26T17:49:02.303205+00:00",
+  "port": "COM5",
+  "set": "query",
+  "tag": "ig-on-extra",
+  "adapter": {
+    "atz": [
+      "ELM327 V1.4B"
+    ],
+    "init_responses": {
+      "ATE0": "OK",
+      "ATL0": "OK",
+      "ATS0": "OK",
+      "ATH1": "OK",
+      "ATSP6": "OK",
+      "ATCAF1": "OK",
+      "ATAT1": "OK",
+      "ATST19": "OK"
+    },
+    "warnings": [],
+    "ati": "ELM327 V1.4B",
+    "sti": "STN1155 V5.6.15",
+    "stdi": "OBDLINK LX BT R2.1",
+    "atrv": "10.3V",
+    "atdpn": "6",
+    "is_stn": true
+  },
+  "commands": [
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1002",
+      "request": "221002",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA056210022124\r\r>",
+      "outcome": "data",
+      "payload_hex": "6210022124",
+      "data_hex": "2124",
+      "decoded": {
+        "COROLLAHYBRID_AUX_BAT_V": {
+          "value": 10.35048,
+          "raw": 8484,
+          "unit": "volts"
+        }
+      },
+      "elapsed_ms": 152.67
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1F42",
+      "request": "221F42",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA05621F42298F\r\r>",
+      "outcome": "data",
+      "payload_hex": "621F42298F",
+      "data_hex": "298F",
+      "decoded": {
+        "COROLLAHYBRID_12V_BAT_V_SMOOTHED": {
+          "value": 10.639,
+          "raw": 10639,
+          "unit": "volts"
+        }
+      },
+      "elapsed_ms": 136.45
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "1076",
+      "request": "221076",
+      "source": "Lexus-UX",
+      "fcm1_hint": true,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA056210760F02\r\r>",
+      "outcome": "data",
+      "payload_hex": "6210760F02",
+      "data_hex": "0F02",
+      "decoded": {
+        "UX_READY": {
+          "value": 0.0,
+          "raw": 0,
+          "unit": "noyes"
+        }
+      },
+      "elapsed_ms": 130.67
+    },
+    {
+      "hdr": "7D2",
+      "rax": "7DA",
+      "service": "22",
+      "pid": "107E",
+      "request": "22107E",
+      "source": "Toyota-Corolla-Hybrid",
+      "fcm1_hint": false,
+      "flow_control": "auto",
+      "retries": 0,
+      "raw": "7DA0562107E2210\r\r>",
+      "outcome": "data",
+      "payload_hex": "62107E2210",
+      "data_hex": "2210",
+      "decoded": {
+        "COROLLAHYBRID_12V_BAT_V_BEFORE_SMR": {
+          "value": 11.29148,
+          "raw": 34,
+          "unit": "volts"
+        }
+      },
+      "elapsed_ms": 83.66
+    }
+  ],
+  "completed_at": "2026-11-26T17:49:02.303222+00:00"
+}
