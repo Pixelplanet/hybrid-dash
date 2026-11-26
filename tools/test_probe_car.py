@@ -127,14 +127,14 @@ class ParserAndCodecTests(unittest.TestCase):
         return float(decoded["value"])
 
     def test_mode01_captures_from_obdb_2022(self) -> None:
-        self.assertAlmostEqual(957.0, self._decode("7E0.010C", "7E804410C0EF4\r\r>", "ICE_RPM"), places=3)
-        self.assertAlmostEqual(1.88, self._decode("7E0.019D", "7E806419D005E005E", "FUEL_RATE_GS"), places=3)
-        self.assertAlmostEqual(20.0, self._decode("7E0.0162", "7E803416291", "ICE_TORQUE_PCT"), places=3)
-        self.assertAlmostEqual(147.0, self._decode("7E0.0163", "7E80441630093", "ICE_TORQUE_REF_NM"), places=3)
+        self.assertAlmostEqual(957.0, self._decode("7DF.010C", "7E804410C0EF4\r\r>", "ICE_RPM"), places=3)
+        self.assertAlmostEqual(1.88, self._decode("7DF.019D", "7E806419D005E005E", "FUEL_RATE_GS"), places=3)
+        self.assertAlmostEqual(20.0, self._decode("7DF.0162", "7E803416291", "ICE_TORQUE_PCT"), places=3)
+        self.assertAlmostEqual(147.0, self._decode("7DF.0163", "7E80441630093", "ICE_TORQUE_REF_NM"), places=3)
 
     def test_picks_addressed_ecu_when_multiple_answer(self) -> None:
         response = "7E804410C0EF4\r7EB04410C3E00\r7EE04410C1700"
-        self.assertAlmostEqual(957.0, self._decode("7E0.010C", response, "ICE_RPM"), places=3)
+        self.assertAlmostEqual(957.0, self._decode("7DF.010C", response, "ICE_RPM"), places=3)
 
     def test_multiframe_uds_reassembly_and_decoding(self) -> None:
         hv = "7DA1009621F9A0E002C\r7DA21C0049000000000"
@@ -500,13 +500,13 @@ class CommandSetsAndRunnersTests(unittest.TestCase):
                 rows = list(csv.DictReader(fh))
             self.assertEqual(len(rows), 11)
             self.assertEqual(rows[0]["tag"], "stationary")
-            self.assertAlmostEqual(float(rows[0]["7E0_010C_RPM"]), 957.0)
+            self.assertAlmostEqual(float(rows[0]["7DF_010C_RPM"]), 957.0)
             self.assertAlmostEqual(float(rows[0]["hv_kw"]), 3.48, places=2)
             self.assertAlmostEqual(float(rows[0]["ice_kw"]), 2.946, places=2)
             self.assertGreater(float(rows[0]["bsfc_gkwh"]), 2000.0)
             self.assertGreater(float(rows[0]["dcdc_kw"]), 0.3)
             # Slow PID column only populated on cycle 0 (not cycle 1)
-            self.assertEqual(rows[1]["7E0_0163_TQ_REF"], "")
+            self.assertEqual(rows[1]["7DF_0163_TQ_REF"], "")
 
             meta = json.loads(csv_out.with_suffix(".meta.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["cycles"], 11)

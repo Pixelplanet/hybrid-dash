@@ -61,4 +61,14 @@ class DomainTest {
         repeat(6) { feed(6, 0.5, 80.0, 40.0); feed(1, 0.5, 0.0, 40.0) }
         assertEquals(5, coach.history.size)
     }
+
+    @Test fun `brake coach classifies MY2022 solenoid currents and regen cooperation`() {
+        val coach = BrakeCoachAnalyzer()
+        // Pure regen: stopLight=true, regenCoop=true, SLA=0, SLR=36
+        assertEquals(BrakeState.REGEN, coach.update(true, null, 19.0, 50.0, 0L, slaMa = 0.0, slrMa = 36.0, regenCoop = true))
+        // Blended friction: SLA jumps to 58 mA
+        assertEquals(BrakeState.FRICTION, coach.update(true, null, 11.0, 45.0, 200L, slaMa = 58.0, slrMa = 127.0, regenCoop = true))
+        // Low-speed friction-only stop: regenCoop=false, SLR=127 mA
+        assertEquals(BrakeState.FRICTION, coach.update(true, null, 0.0, 15.0, 400L, slaMa = 55.0, slrMa = 127.0, regenCoop = false))
+    }
 }

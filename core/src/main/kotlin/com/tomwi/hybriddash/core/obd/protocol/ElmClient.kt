@@ -22,7 +22,7 @@ sealed interface ObdResult {
     data class AdapterError(val message: String) : ObdResult
 }
 
-data class AdapterInfo(val elmId: String, val stnId: String?) {
+data class AdapterInfo(val elmId: String, val stnId: String?, val adapterVolts: String? = null) {
     val isStn: Boolean get() = stnId != null
 }
 
@@ -30,29 +30,90 @@ class ElmClient(private val transport: ObdTransport, private val timeoutMs: Long
     var adapter: AdapterInfo? = null
         private set
     private var header: String? = null
+    private var receiveFilter: String? = null
+    private var explicitFcHeader: String? = null
+    private var fallbackAttempted: Boolean = false
 
     suspend fun initialize(): AdapterInfo {
-        header = null
+        resetBusState()
+        fallbackAttempted = false
         transport.exchange("ATZ", 3000)
-        for (cmd in listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATSP6", "ATCAF1", "ATAT1", "ATST19")) at(cmd)
+        for (cmd in listOf("ATE0", "ATL0", "ATS0", "ATH1", "ATSP6", "ATCAF1", "ATAT1", "ATST19")) {
+            val resp = at(cmd)
+            check(resp == "OK") { "$cmd failed: '$resp'" }
+        }
         val elm = at("ATI")
         val stn = at("STI").takeIf { it.startsWith("STN") }
-        return AdapterInfo(elm, stn).also { adapter = it }
+        val volts = at("ATRV").ifBlank { null }
+        if (stn != null) {
+            val fast = at("ATST0A")
+            check(fast == "OK") { "ATST0A failed: '$fast'" }
+        }
+        return AdapterInfo(elm, stn, volts).also { adapter = it }
+    }
+
+    private fun resetBusState() {
+        header = null
+        receiveFilter = null
+        explicitFcHeader = null
     }
 
     private suspend fun at(cmd: String): String =
         ElmResponseParser.lines(transport.exchange(cmd, timeoutMs)).lastOrNull().orEmpty()
 
+    private suspend fun configureAddressing(hdr: String, rax: String, explicitFc: Boolean): Boolean {
+        if (hdr != header) {
+            if (at("ATSH$hdr") != "OK") {
+                resetBusState()
+                return false
+            }
+            header = hdr
+        }
+        val targetFilter = if (hdr == "7DF") "" else rax
+        if (targetFilter != receiveFilter) {
+            val cmd = if (targetFilter.isEmpty()) "ATCRA" else "ATCRA$targetFilter"
+            if (at(cmd) != "OK") {
+                resetBusState()
+                return false
+            }
+            receiveFilter = targetFilter
+        }
+        if (explicitFc) {
+            if (explicitFcHeader != hdr) {
+                val ok = at("ATFCSH$hdr") == "OK" && at("ATFCSD300000") == "OK" && at("ATFCSM1") == "OK"
+                if (!ok) {
+                    explicitFcHeader = null
+                    return false
+                }
+                explicitFcHeader = hdr
+            }
+        } else if (explicitFcHeader != null) {
+            if (at("ATFCSM0") != "OK") {
+                explicitFcHeader = null
+                return false
+            }
+            explicitFcHeader = null
+        }
+        return true
+    }
+
     suspend fun request(command: ObdCommand): ObdResult = request(command.hdr, command.rax, command.service, command.pid)
 
     suspend fun request(hdr: String, rax: String, service: String, pid: String): ObdResult {
         ObdSafety.requireReadOnly(service, pid)
-        if (hdr != header) {
-            val ok = at("ATSH$hdr") == "OK" && at("ATCRA$rax") == "OK"
-            header = if (ok) hdr else null
-            if (!ok) return ObdResult.AdapterError("Could not address $hdr")
+        var parsed = exchangeAndParse(hdr, rax, service, pid, explicitFc = false)
+        if (parsed is ParsedResponse.Error && parsed.message.contains("UNABLE TO CONNECT") && !fallbackAttempted) {
+            fallbackAttempted = true
+            if (at("ATSP0") == "OK") {
+                at("ATDPN")
+                resetBusState()
+                parsed = exchangeAndParse(hdr, rax, service, pid, explicitFc = false)
+            }
         }
-        return when (val parsed = ElmResponseParser.parse(transport.exchange(service + pid, timeoutMs))) {
+        if (parsed is ParsedResponse.Error && parsed.message.startsWith("Truncated response")) {
+            parsed = exchangeAndParse(hdr, rax, service, pid, explicitFc = true)
+        }
+        return when (parsed) {
             ParsedResponse.NoData -> ObdResult.NoData
             is ParsedResponse.Error -> ObdResult.AdapterError(parsed.message)
             is ParsedResponse.Frames -> {
@@ -66,5 +127,18 @@ class ElmClient(private val transport: ObdTransport, private val timeoutMs: Long
                 }
             }
         }
+    }
+
+    private suspend fun exchangeAndParse(
+        hdr: String,
+        rax: String,
+        service: String,
+        pid: String,
+        explicitFc: Boolean,
+    ): ParsedResponse {
+        if (!configureAddressing(hdr, rax, explicitFc)) {
+            return ParsedResponse.Error("Could not address $hdr")
+        }
+        return ElmResponseParser.parse(transport.exchange(service + pid, timeoutMs))
     }
 }

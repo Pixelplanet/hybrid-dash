@@ -120,19 +120,20 @@ EXTRA_DRIVE_LOG_TIERS = {
 }
 
 LOG_BASE_KEYS = (
-    ("7E0", "01", "0C"),
-    ("7E0", "01", "0D"),
-    ("7E0", "01", "62"),
-    ("7E0", "01", "63"),
-    ("7E0", "01", "9D"),
-    ("7E0", "01", "42"),
-    ("7E0", "01", "05"),
-    ("7E2", "01", "9A"),
-    ("7E2", "01", "5B"),
-    ("7E2", "01", "49"),
-    ("7B0", "21", "07"),
+    ("7DF", "01", "0C"),
+    ("7DF", "01", "0D"),
+    ("7DF", "01", "62"),
+    ("7DF", "01", "63"),
+    ("7DF", "01", "9D"),
+    ("7DF", "01", "42"),
+    ("7DF", "01", "05"),
+    ("7DF", "01", "9A"),
+    ("7DF", "01", "5B"),
+    ("7DF", "01", "49"),
     ("7B0", "21", "1F"),
     ("7B0", "21", "48"),
+    ("7B0", "21", "58"),
+    ("7B0", "21", "A3"),
     ("7D2", "22", "1069"),
     ("7D2", "22", "106E"),
     ("7D2", "22", "10A1"),
@@ -925,7 +926,7 @@ def load_command_set(set_name: str, include_alt_ecu: bool = True) -> list[dict[s
     if set_name == "profile":
         result = profile_cmds
     elif set_name == "dcdc":
-        baseline_aux = [c for c in profile_cmds if (c["hdr"], c["service"], c["pid"]) == ("7E0", "01", "42")]
+        baseline_aux = [c for c in profile_cmds if (c["service"], c["pid"]) == ("01", "42") and c["hdr"] in ("7DF", "7E0")]
         by_key = {(c["hdr"], c.get("eax") or "", c["service"], c["pid"]): c for c in obdb_cmds}
         dcdc_cmds: list[dict[str, Any]] = []
         missing: list[str] = []
@@ -1243,7 +1244,7 @@ def load_log_commands_from_probes(
             prof = (
                 profile_by_key.get((hdr, svc, pid))
                 or (profile_by_key.get((alt_src_hdr, svc, pid)) if alt_src_hdr and not eax else None)
-                or (profile_by_rax_pid.get((rax, svc, pid)) if hdr == "7DF" and svc == "01" and not eax else None)
+                or (profile_by_rax_pid.get((rax, svc, pid)) if svc == "01" and not eax else None)
             )
             is_dcdc = svc == "22" and pid in DCDC_TARGET_PIDS and hdr in ("7D2", "7E2") and not eax
             extra_tier = EXTRA_DRIVE_LOG_TIERS.get((hdr, svc, pid)) if not eax else None

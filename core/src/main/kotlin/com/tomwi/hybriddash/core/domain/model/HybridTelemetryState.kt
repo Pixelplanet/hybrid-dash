@@ -59,6 +59,8 @@ data class HybridTelemetryState(
     val mg2TorqueNm: Double? = null,
     val acKw: Double? = null,
     val auxVolts: Double? = null,
+    val auxCurrentA: Double? = null,
+    val dcdcActive: Boolean? = null,
     val fuelLevelL: Double? = null,
     val hvFanPct: Double? = null,
     val temps: Temperatures = Temperatures(),

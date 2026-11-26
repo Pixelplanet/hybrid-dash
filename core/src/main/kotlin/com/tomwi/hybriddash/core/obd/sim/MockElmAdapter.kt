@@ -20,13 +20,21 @@ class MockElmAdapter(
     private val latencyMs: Long = 20,
     private val unsupported: Set<String> = emptySet(),
     private val stn: Boolean = true,
+    private val requireAutoProtocol: Boolean = false,
+    private val requireExplicitFcKeys: Set<String> = emptySet(),
 ) : ObdTransport {
     override val description = "Simulator"
     private var header = "7DF"
+    private var raxFilter: String? = null
+    private var protocol = "6"
+    private var fcExplicit = false
     private var lastMs: Long? = null
 
     override suspend fun connect() {
         header = "7DF"
+        raxFilter = null
+        protocol = "6"
+        fcExplicit = false
     }
 
     override suspend fun close() = Unit
@@ -37,7 +45,14 @@ class MockElmAdapter(
         val body = when {
             cmd == "ATZ" || cmd == "ATI" -> "ELM327 v1.4b"
             cmd == "STI" -> if (stn) "STN2120 v5.6.19" else "?"
+            cmd == "ATRV" -> "14.3V"
+            cmd == "ATDPN" -> "A$protocol"
+            cmd.startsWith("ATSP") -> "OK".also { protocol = cmd.removePrefix("ATSP") }
             cmd.startsWith("ATSH") -> "OK".also { header = cmd.removePrefix("ATSH") }
+            cmd.startsWith("ATCRA") -> "OK".also { raxFilter = cmd.removePrefix("ATCRA").ifEmpty { null } }
+            cmd == "ATFCSM1" -> "OK".also { fcExplicit = true }
+            cmd == "ATFCSM0" -> "OK".also { fcExplicit = false }
+            cmd.startsWith("ATFC") -> "OK"
             cmd.startsWith("AT") -> "OK"
             cmd.startsWith("ST") -> if (stn) "OK" else "?"
             else -> respond(cmd)
@@ -49,8 +64,14 @@ class MockElmAdapter(
         check(request.length >= 4 && request.take(2) in ObdSafety.READ_ONLY_SERVICES) {
             "Simulated car received a non read-only request: $request"
         }
+        if (requireAutoProtocol && protocol == "6") return "UNABLE TO CONNECT"
         val command = profile.commands.firstOrNull { it.hdr == header && it.request == request }
         if (command == null || command.key in unsupported) return "NO DATA"
+        if (raxFilter != null && command.rax != raxFilter) return "NO DATA"
+        if (command.key in requireExplicitFcKeys && !fcExplicit) {
+            val truncatedHex = "%02X".format(0x40 + command.service.toInt(16)) + command.pid + "010203"
+            return "${command.rax}100A$truncatedHex"
+        }
         val now = clockMs()
         simulator.advance(((now - (lastMs ?: now)) / 1000.0))
         lastMs = now

@@ -1,18 +1,22 @@
 package com.tomwi.hybriddash.core
 
+import com.tomwi.hybriddash.core.obd.protocol.ElmClient
 import com.tomwi.hybriddash.core.obd.protocol.ElmResponseParser
+import com.tomwi.hybriddash.core.obd.protocol.ObdResult
 import com.tomwi.hybriddash.core.obd.protocol.ParsedResponse
 import com.tomwi.hybriddash.core.obd.signals.ObdCommand
 import com.tomwi.hybriddash.core.obd.signals.SignalCodec
 import com.tomwi.hybriddash.core.obd.signals.SignalFormat
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
+import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Response/expected pairs are real captures from the OBDb Toyota-Corolla-Hybrid test cases. */
+/** Response/expected pairs are real captures from OBDb and the owner's MY2022 Corolla Hybrid 2.0L. */
 class ObdDecodingTest {
     private val profile = VehicleProfile.load()
 
@@ -27,18 +31,24 @@ class ObdDecodingTest {
     }
 
     @Test fun `mode 01 single frames from a 2022 car`() {
-        assertEquals(957.0, decode("7E0.010C", "7E804410C0EF4\r\r>", SignalRole.ICE_RPM)!!, 0.001)
-        assertEquals(1.88, decode("7E0.019D", "7E806419D005E005E", SignalRole.FUEL_RATE_GS)!!, 0.001)
-        assertEquals(20.0, decode("7E0.0162", "7E803416291", SignalRole.ICE_TORQUE_PCT)!!, 0.001)
-        assertEquals(147.0, decode("7E0.0163", "7E80441630093", SignalRole.ICE_TORQUE_REF_NM)!!, 0.001)
+        assertEquals(957.0, decode("7DF.010C", "7E804410C0EF4\r\r>", SignalRole.ICE_RPM)!!, 0.001)
+        assertEquals(1.88, decode("7DF.019D", "7E806419D005E005E", SignalRole.FUEL_RATE_GS)!!, 0.001)
+        assertEquals(20.0, decode("7DF.0162", "7E803416291", SignalRole.ICE_TORQUE_PCT)!!, 0.001)
+        assertEquals(147.0, decode("7DF.0163", "7E80441630093", SignalRole.ICE_TORQUE_REF_NM)!!, 0.001)
+        assertEquals(238.0, decode("7DF.0163", "7E804416300EE", SignalRole.ICE_TORQUE_REF_NM)!!, 0.001)
+        assertEquals(14.345, decode("7DF.0142", "7E80441423809", SignalRole.AUX_V)!!, 0.001)
     }
 
     @Test fun `picks the addressed ECU when several answer`() {
         val response = "7E804410C0EF4\r7EB04410C3E00\r7EE04410C1700"
-        assertEquals(957.0, decode("7E0.010C", response, SignalRole.ICE_RPM)!!, 0.001)
+        assertEquals(957.0, decode("7DF.010C", response, SignalRole.ICE_RPM)!!, 0.001)
     }
 
-    @Test fun `multi frame UDS responses are reassembled`() {
+    @Test fun `multi frame UDS and MY2022 captures decode accurately`() {
+        val hvMode01 = "7EA1008419A0E0040C0\r7EE1008419A060040C0\r7EA21FFCE0000000000\r7EE21FFD30000000000"
+        assertEquals(259.0, decode("7DF.019A", hvMode01, SignalRole.HV_VOLTAGE)!!, 0.01)
+        assertEquals(-5.0, decode("7DF.019A", hvMode01, SignalRole.HV_CURRENT)!!, 0.01)
+
         val hv = "7DA1009621F9A0E002C\r7DA21C0049000000000"
         assertEquals(179.0, decode("7D2.221F9A", hv, SignalRole.HV_VOLTAGE)!!, 0.01)
         assertEquals(116.8, decode("7D2.221F9A", hv, SignalRole.HV_CURRENT)!!, 0.001)
@@ -48,6 +58,42 @@ class ObdDecodingTest {
         assertEquals(2007.0, decode("7D2.2210A1", mg2, SignalRole.MG2_RPM)!!, 0.001)
         assertEquals(-57.125, decode("7D2.2210A1", mg2, SignalRole.MG2_TORQUE_NM)!!, 0.001)
         assertEquals(79.60784, decode("7D2.221F5B", "7DA04621F5BCB", SignalRole.HV_SOC)!!, 0.0001)
+
+        // MY2022 7D2 221814 (3 HV pack temp sensors in Celsius)
+        val hvTemps = "7DA10096218143CBA3E\r7DA21113CA100000000"
+        assertEquals(10.73, decode("7D2.221814", hvTemps, SignalRole.HV_TEMP_1_C)!!, 0.02)
+        assertEquals(12.07, decode("7D2.221814", hvTemps, SignalRole.HV_TEMP_2_C)!!, 0.02)
+        assertEquals(10.63, decode("7D2.221814", hvTemps, SignalRole.HV_TEMP_3_C)!!, 0.02)
+
+        // MY2022 7B0 21A3 brake solenoids (released vs pressed) & 7B0 2158 regen cooperation
+        assertEquals(0.0, decode("7B0.21A3", "7B80661A300232C45", SignalRole.BRAKE_SLA_MA)!!, 0.1)
+        assertEquals(35.0, decode("7B0.21A3", "7B80661A300232C45", SignalRole.BRAKE_SLR_MA)!!, 0.1)
+        assertEquals(68.0, decode("7B0.21A3", "7B80661A300442C4D", SignalRole.BRAKE_SLR_MA)!!, 0.1)
+        assertEquals(1.0, decode("7B0.2158", "7B803615880", SignalRole.REGEN_COOPERATION)!!, 0.01)
+
+        // MY2022 7D2 2215F7 12V battery current & 7D2 221076 READY flag
+        assertEquals(1.816, decode("7D2.2215F7", "7DA056215F781DC", SignalRole.AUX_CURRENT_A)!!, 0.01)
+        assertEquals(-56.251, decode("7D2.2215F7", "7DA056215F74667", SignalRole.AUX_CURRENT_A)!!, 0.01)
+        assertEquals(1.0, decode("7D2.221076", "7DA056210760F03", SignalRole.READY_STATE)!!, 0.01)
+        assertEquals(0.0, decode("7D2.221076", "7DA056210760F02", SignalRole.READY_STATE)!!, 0.01)
+    }
+
+    @Test fun `client hardens protocol fallback, 7DF filter clearing, and explicit flow control`() = runTest {
+        val adapter = MockElmAdapter(
+            profile,
+            requireAutoProtocol = true,
+            requireExplicitFcKeys = setOf("7C0.221022"),
+        )
+        val client = ElmClient(adapter)
+        val info = client.initialize()
+        assertTrue(info.isStn)
+        assertEquals("14.3V", info.adapterVolts)
+
+        // First Mode 01 on 7DF falls back ATSP6 -> ATSP0 cleanly and clears ATCRA so 7EA also answers
+        assertTrue(client.request(command("7DF.010C")) is ObdResult.Data)
+        assertTrue(client.request(command("7DF.019A")) is ObdResult.Data)
+        // Truncated 7C0 221022 triggers ATFCSH7C0 + ATFCSD300000 + ATFCSM1 rescue and succeeds
+        assertTrue(client.request(command("7C0.221022")) is ObdResult.Data)
     }
 
     @Test fun `adapter errors and edge cases`() {

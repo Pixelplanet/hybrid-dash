@@ -48,8 +48,8 @@ class EndToEndTest {
                 kotlinx.coroutines.runBlocking { client.request("7D2", "7DA", service, "1F9A") }
             }
         }
-        assertTrue(client.request("7E0", "7E8", "01", "0C") is ObdResult.Data)
-        assertEquals(ObdResult.NoData, client.request("7E0", "7E8", "22", "FFFF"))
+        assertTrue(client.request("7DF", "7E8", "01", "0C") is ObdResult.Data)
+        assertEquals(ObdResult.NoData, client.request("7DF", "7E8", "22", "FFFF"))
     }
 
     private suspend fun kotlinx.coroutines.test.TestScope.drive(seconds: Long, unsupported: Set<String> = emptySet()): List<HybridTelemetryState> {
@@ -82,7 +82,7 @@ class EndToEndTest {
     }
 
     @Test fun `baseline dashboard survives a car that rejects every Toyota-specific PID`() = runTest {
-        val enhanced = profile.commands.filter { it.confidence != Confidence.VERIFIED_2022 }.map { it.key }.toSet()
+        val enhanced = profile.commands.filter { it.service != "01" }.map { it.key }.toSet()
         val last = drive(60, unsupported = enhanced).last()
         assertEquals(profile.commands.count { it.enabled && it.key in enhanced && it.tier.name != "ON_DEMAND" }, last.disabledCommands)
         assertTrue(last.iceKw != null && last.hvKw != null && last.socPct != null && last.fuelRateGs != null)

@@ -83,7 +83,7 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
         rpm = if (iceOn) (1000 + iceKw * 38).coerceAtMost(5000.0) else 0.0
         torque = if (iceOn) iceKw * 9549 / rpm else 0.0
         fuelGs = iceKw * (212 + ((torque - 150) / 150).pow(2) * 90 + (if (cold) 25 else 0)) / 3600
-        val openCircuit = 216 + (soc - 50) * 0.5
+        val openCircuit = 258 + (soc - 50) * 0.5
         amps = hvKw * 1000 / openCircuit
         volts = openCircuit - amps * 0.12
         soc = (soc - amps * dt / 3600 / PACK_AH * 100).coerceIn(30.0, 80.0)
@@ -99,18 +99,29 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
         ICE_TORQUE_NM to torque, FUEL_RATE_GS to fuelGs, MAF_GS to fuelGs * 14.7,
         HV_VOLTAGE to volts, HV_CURRENT to amps, HV_SOC to soc, ACCEL_PEDAL to pedal,
         MG2_RPM to kmh * 72, MG2_TORQUE_NM to hvKw * 0.9 * 9549 / maxOf(kmh * 72, 300.0),
-        BRAKE_PRESSURE_V to (0.5 + frictionN / 1500).coerceAtMost(4.5), REGEN_TORQUE_NM to regenN * 0.32,
+        BRAKE_PRESSURE_V to (0.5 + frictionN / 1500).coerceAtMost(4.5),
+        BRAKE_SLA_MA to if (frictionN > 50) 55.0 else 0.0,
+        BRAKE_SLR_MA to when {
+            frictionN > 50 -> 127.0
+            regenN > 10 -> 35.0
+            else -> 0.0
+        },
+        REGEN_TORQUE_NM to regenN * 0.32,
+        REGEN_COOPERATION to if (regenN > 10) 1.0 else 0.0,
         STOP_LIGHT to if (stopLight) 1.0 else 0.0,
         COOLANT_C to coolant, CATALYST_C to catalyst, AMBIENT_C to ambientC, OIL_C to coolant - 3,
-        HV_TEMP_MAX_C to hvTemp + 1, HV_TEMP_MIN_C to hvTemp - 1, HV_FAN_PCT to if (hvTemp > 35) 30.0 else 0.0,
+        HV_TEMP_MAX_C to hvTemp + 1, HV_TEMP_MIN_C to hvTemp - 1,
+        HV_TEMP_1_C to hvTemp - 0.5, HV_TEMP_2_C to hvTemp + 1.0, HV_TEMP_3_C to hvTemp - 1.0,
+        HV_FAN_PCT to if (hvTemp > 35) 30.0 else 0.0,
         INV_GEN_C to inverter - 2, INV_MOTOR_C to inverter, BOOST_CONV_C to inverter - 4, INV_COOLANT_C to inverter - 8,
-        TRANSAXLE_OIL_C to inverter + 5, AC_KW to 0.4, AUX_V to 14.1, FUEL_LEVEL_L to 31.5,
+        TRANSAXLE_OIL_C to inverter + 5, AC_KW to 0.4, AUX_V to 14.3, AUX_CURRENT_A to 1.8, READY_STATE to 1.0,
+        FUEL_LEVEL_L to 31.5,
     )
 
     private companion object {
         const val MASS_KG = 1500.0
         const val ACCESSORY_KW = 0.5
         const val PACK_AH = 6.5
-        const val TORQUE_REF_NM = 190.0
+        const val TORQUE_REF_NM = 238.0
     }
 }

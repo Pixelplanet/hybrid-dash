@@ -122,7 +122,7 @@ class TelemetryCanvasRenderer {
             "MG2 inverter" to num(t.inverterMotorC, 0, "°C"), "Gen inverter" to num(t.inverterGeneratorC, 0, "°C"),
             "Boost converter" to num(t.boostConverterC, 0, "°C"), "Inverter coolant" to num(t.inverterCoolantC, 0, "°C"),
             "HV battery max" to num(t.hvMaxC, 0, "°C"), "HV battery min" to num(t.hvMinC, 0, "°C"),
-            "HV fan" to num(s.hvFanPct, 0, "%"), "12 V" to num(s.auxVolts, 1, "V"),
+            "HV fan" to num(s.hvFanPct, 0, "%"), "12 V" to format12V(s),
         )
         val rows = (cells.size + 1) / 2
         val rowH = b.height() / rows
@@ -174,12 +174,24 @@ class TelemetryCanvasRenderer {
         c.drawText(value, x, y, text)
     }
 
+    private fun format12V(s: HybridTelemetryState): String {
+        val v = s.auxVolts ?: return "--"
+        val base = "%.1fV".format(Locale.US, v)
+        val cur = s.auxCurrentA?.let { " (%+.1fA)".format(Locale.US, it) } ?: ""
+        val state = when (s.dcdcActive) {
+            true -> " ON"
+            false -> " OFF"
+            null -> ""
+        }
+        return "$base$cur$state"
+    }
+
     private fun num(value: Double?, decimals: Int, unit: String): String =
         if (value == null) "--" else "%.${decimals}f".format(Locale.US, value) + if (unit.isEmpty()) "" else " $unit"
 
     private companion object {
-        const val ICE_MAX_KW = 112.0
-        const val HV_MAX_KW = 40.0
+        const val ICE_MAX_KW = 130.0
+        const val HV_MAX_KW = 30.0
         val CYAN = 0xFF00E5FF.toInt()
         val AQUA = 0xFF40C4FF.toInt()
         val GREEN = 0xFF00E676.toInt()

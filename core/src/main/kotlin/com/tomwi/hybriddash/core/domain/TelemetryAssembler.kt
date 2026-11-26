@@ -55,7 +55,18 @@ class TelemetryAssembler(
         tripFuelL += (fuelLph ?: 0.0) * dtHours
 
         val coolant = get(COOLANT_C)
-        val brake = brakes.update(get(STOP_LIGHT)?.let { it > 0.5 }, get(BRAKE_PRESSURE_V), get(REGEN_TORQUE_NM), speed, nowMs)
+        val brake = brakes.update(
+            stopLight = get(STOP_LIGHT)?.let { it > 0.5 },
+            pressureV = get(BRAKE_PRESSURE_V),
+            regenNm = get(REGEN_TORQUE_NM),
+            speedKmh = speed,
+            nowMs = nowMs,
+            slaMa = get(BRAKE_SLA_MA),
+            slrMa = get(BRAKE_SLR_MA),
+            regenCoop = get(REGEN_COOPERATION)?.let { it > 0.5 },
+        )
+        val auxVolts = get(AUX_V)
+        val hvTemps = listOfNotNull(get(HV_TEMP_1_C), get(HV_TEMP_2_C), get(HV_TEMP_3_C))
         return HybridTelemetryState(
             link = LinkState.LIVE,
             source = source,
@@ -85,12 +96,15 @@ class TelemetryAssembler(
             mg2Rpm = get(MG2_RPM),
             mg2TorqueNm = get(MG2_TORQUE_NM),
             acKw = get(AC_KW),
-            auxVolts = get(AUX_V),
+            auxVolts = auxVolts,
+            auxCurrentA = get(AUX_CURRENT_A),
+            dcdcActive = get(READY_STATE)?.let { it > 0.5 } ?: auxVolts?.let { it >= 13.3 },
             fuelLevelL = get(FUEL_LEVEL_L),
             hvFanPct = get(HV_FAN_PCT),
             temps = Temperatures(
                 coolantC = coolant, catalystC = get(CATALYST_C), ambientC = get(AMBIENT_C), oilC = get(OIL_C),
-                hvMaxC = get(HV_TEMP_MAX_C), hvMinC = get(HV_TEMP_MIN_C),
+                hvMaxC = hvTemps.maxOrNull() ?: get(HV_TEMP_MAX_C),
+                hvMinC = hvTemps.minOrNull() ?: get(HV_TEMP_MIN_C),
                 inverterMotorC = get(INV_MOTOR_C), inverterGeneratorC = get(INV_GEN_C), boostConverterC = get(BOOST_CONV_C),
                 inverterCoolantC = get(INV_COOLANT_C), transaxleOilC = get(TRANSAXLE_OIL_C),
             ),

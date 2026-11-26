@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Builds core/src/main/resources/profiles/corolla_2022_20l.json from the OBDb
-signalsets in reference/obdb/ so formulas are copied, never retyped.
+signalsets in reference/obdb/ so formulas are copied, never retyped (except
+explicitly documented MY2022 fixes).
 
 Confidence levels:
-  verified_2022  - response captured on a MY2022 Corolla Hybrid (OBDb test cases)
+  verified_2022  - response captured on a MY2022 Corolla Hybrid (OBDb or owner captures)
   sibling_tested - captured on a MY2020 Corolla Hybrid or a Lexus UX / C-HR (same M20A-FXS powertrain)
   unverified     - present in a signalset but never confirmed; must pass the car probe
 
@@ -18,61 +19,88 @@ OUT = ROOT / "core" / "src" / "main" / "resources" / "profiles" / "corolla_2022_
 
 SAE, COROLLA, UX = "SAEJ1979", "Toyota-Corolla-Hybrid", "Lexus-UX"
 
+# Explicit MY2022 formula fixes where OBDb's sibling definition is wrong for this car.
+FMT_OVERRIDES = {
+    (COROLLA, "7D2", "22", "1814", "COROLLAHYBRID_HYBRID_BAT_T_1"): {
+        "bix": 0, "len": 16, "mul": 19531, "div": 5000000, "add": -50, "unit": "celsius",
+    },
+    (COROLLA, "7D2", "22", "1814", "COROLLAHYBRID_HYBRID_BAT_T_2"): {
+        "bix": 16, "len": 16, "mul": 19531, "div": 5000000, "add": -50, "unit": "celsius",
+    },
+    (COROLLA, "7D2", "22", "1814", "COROLLAHYBRID_HYBRID_BAT_T_3"): {
+        "bix": 32, "len": 16, "mul": 19531, "div": 5000000, "add": -50, "unit": "celsius",
+    },
+}
+
 # (source, source hdr, service, pid, hdr override, rax override, tier, confidence, enabled, {signal id: role}, note)
 SPEC = [
-    # --- Baseline: standard SAE J1979 PIDs, all confirmed on a MY2022 Corolla Hybrid ---
-    (SAE, "7E0", "01", "0C", "7E0", "7E8", "fast", "verified_2022", True, {"RPM": "ICE_RPM"}, None),
-    (SAE, "7E0", "01", "0D", "7E0", "7E8", "fast", "verified_2022", True, {"VSS": "SPEED_KMH"}, None),
-    (SAE, "7E0", "01", "62", "7E0", "7E8", "fast", "verified_2022", True, {"TQ_ACT": "ICE_TORQUE_PCT"}, None),
-    (SAE, "7E0", "01", "9D", "7E0", "7E8", "fast", "verified_2022", True, {"FUEL_RATE_ALT": "FUEL_RATE_GS"}, None),
-    (SAE, "7E0", "01", "9A", "7E2", "7EA", "fast", "verified_2022", True,
+    # --- Baseline: standard SAE J1979 PIDs (must use functional 7DF on MY2022; 7E0/7E2 return NO DATA) ---
+    (SAE, "7E0", "01", "0C", "7DF", "7E8", "fast", "verified_2022", True, {"RPM": "ICE_RPM"},
+     "MY2022 answers Mode 01 on functional 7DF; physical 7E0 returns NO DATA."),
+    (SAE, "7E0", "01", "0D", "7DF", "7E8", "fast", "verified_2022", True, {"VSS": "SPEED_KMH"}, None),
+    (SAE, "7E0", "01", "62", "7DF", "7E8", "fast", "verified_2022", True, {"TQ_ACT": "ICE_TORQUE_PCT"}, None),
+    (SAE, "7E0", "01", "9D", "7DF", "7E8", "fast", "verified_2022", True, {"FUEL_RATE_ALT": "FUEL_RATE_GS"}, None),
+    (SAE, "7E0", "01", "9A", "7DF", "7EA", "fast", "verified_2022", True,
      {"HEV_BATT_V": "HV_VOLTAGE", "HEV_BATT_A": "HV_CURRENT"},
-     "Hybrid ECU answers Mode 01 on 7E2. Current sign convention must be confirmed on the car."),
-    (SAE, "7E0", "01", "5B", "7E2", "7EA", "medium", "verified_2022", True, {"BAT_SOC": "HV_SOC"}, None),
-    (SAE, "7E0", "01", "49", "7E2", "7EA", "medium", "verified_2022", True, {"APP_D": "ACCEL_PEDAL"}, None),
-    (SAE, "7E0", "01", "10", "7E0", "7E8", "medium", "verified_2022", True, {"MAF": "MAF_GS"}, None),
-    (SAE, "7E0", "01", "05", "7E0", "7E8", "slow", "verified_2022", True, {"ECT": "COOLANT_C"}, None),
-    (SAE, "7E0", "01", "3C", "7E0", "7E8", "slow", "verified_2022", True, {"CATEMP11": "CATALYST_C"}, None),
-    (SAE, "7E0", "01", "46", "7E0", "7E8", "slow", "verified_2022", True, {"AAT": "AMBIENT_C"}, None),
-    (SAE, "7E0", "01", "42", "7E0", "7E8", "slow", "verified_2022", True, {"VPWR": "AUX_V"}, None),
-    (SAE, "7E0", "01", "63", "7E0", "7E8", "slow", "verified_2022", True, {"TQ_REF": "ICE_TORQUE_REF_NM"}, None),
+     "Hybrid ECU 7EA answers Mode 01 on functional 7DF. Current sign (+ = discharge, - = regen) verified on MY2022."),
+    (SAE, "7E0", "01", "5B", "7DF", "7EA", "medium", "verified_2022", True, {"BAT_SOC": "HV_SOC"}, None),
+    (SAE, "7E0", "01", "49", "7DF", "7EA", "medium", "verified_2022", True, {"APP_D": "ACCEL_PEDAL"}, None),
+    (SAE, "7E0", "01", "10", "7DF", "7E8", "medium", "verified_2022", True, {"MAF": "MAF_GS"}, None),
+    (SAE, "7E0", "01", "42", "7DF", "7E8", "medium", "verified_2022", True, {"VPWR": "AUX_V"}, None),
+    (SAE, "7E0", "01", "05", "7DF", "7E8", "slow", "verified_2022", True, {"ECT": "COOLANT_C"}, None),
+    (SAE, "7E0", "01", "3C", "7DF", "7E8", "slow", "verified_2022", True, {"CATEMP11": "CATALYST_C"}, None),
+    (SAE, "7E0", "01", "46", "7DF", "7E8", "slow", "verified_2022", True, {"AAT": "AMBIENT_C"}, None),
+    (SAE, "7E0", "01", "63", "7DF", "7E8", "slow", "verified_2022", True, {"TQ_REF": "ICE_TORQUE_REF_NM"}, None),
 
-    # --- Enhanced: Toyota UDS / Mode 21, need the car probe before they can be trusted ---
-    (COROLLA, "7D2", "22", "10A1", None, None, "fast", "sibling_tested", True,
+    # --- Enhanced: Toyota UDS / Mode 21, all verified on owner's MY2022 car ---
+    (COROLLA, "7D2", "22", "10A1", None, None, "fast", "verified_2022", True,
      {"COROLLAHYBRID_RPM_7D2": "MG2_RPM", "COROLLAHYBRID_TQ": "MG2_TORQUE_NM"}, None),
-    (COROLLA, "7B0", "21", "07", None, None, "fast", "unverified", True,
-     {"COROLLAHYBRID_WHEEL_CYLINDER_PRESSURE": "BRAKE_PRESSURE_V"}, "Friction brake signal for the brake coach."),
-    (COROLLA, "7B0", "21", "48", None, None, "fast", "sibling_tested", True,
+    (COROLLA, "7B0", "21", "48", None, None, "fast", "verified_2022", True,
      {"COROLLAHYBRID_FR_REGEN_OPERATION": "REGEN_TORQUE_NM"}, None),
-    (COROLLA, "7B0", "21", "1F", None, None, "fast", "sibling_tested", True,
+    (COROLLA, "7B0", "21", "1F", None, None, "fast", "verified_2022", True,
      {"COROLLAHYBRID_STOP_LIGHT_SW": "STOP_LIGHT"}, None),
-    (COROLLA, "7D2", "22", "106E", None, None, "medium", "sibling_tested", True, {"COROLLAHYBRID_AC_POWER_CONS": "AC_KW"}, None),
-    (COROLLA, "7D2", "22", "1829", None, None, "slow", "unverified", True, {"COROLLAHYBRID_HVBAT_MAX_T": "HV_TEMP_MAX_C"}, None),
-    (COROLLA, "7D2", "22", "182A", None, None, "slow", "unverified", True, {"COROLLAHYBRID_HVBAT_MIN_T": "HV_TEMP_MIN_C"}, None),
-    (COROLLA, "7D2", "22", "1802", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_HYBRID_BAT_1_FAN": "HV_FAN_PCT"}, None),
-    (COROLLA, "7D2", "22", "10A4", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_GEN_INVERTER_T": "INV_GEN_C"}, None),
-    (COROLLA, "7D2", "22", "10A5", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_MOTOR_INVERTER_T": "INV_MOTOR_C"}, None),
-    (COROLLA, "7D2", "22", "10A7", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_BOOSTING_CONV_T_HI": "BOOST_CONV_C"}, None),
-    (COROLLA, "7D2", "22", "10B2", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_INVRT_COOLANT_T": "INV_COOLANT_C"}, None),
-    (COROLLA, "7D2", "22", "1040", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_TRANSAXLE_OIL_T": "TRANSAXLE_OIL_C"}, None),
-    (UX, "700", "22", "1F5C", None, None, "slow", "sibling_tested", True, {"UX_EOT_V2": "OIL_C"}, None),
-    (COROLLA, "7C0", "22", "1022", None, None, "slow", "sibling_tested", True, {"COROLLAHYBRID_FLV": "FUEL_LEVEL_L"},
-     "Reported unsupported (without flow control) on the OBDb MY2022 sample."),
+    (COROLLA, "7B0", "21", "A3", None, None, "fast", "verified_2022", True,
+     {"COROLLAHYBRID_SLA_SOLENOID_CURRENT": "BRAKE_SLA_MA", "COROLLAHYBRID_SLR_SOLENOID_CURRENT": "BRAKE_SLR_MA"},
+     "Hydraulic brake solenoid currents replacing unsupported 7B0 2107; SLA>15mA or SLR>80mA marks friction braking."),
+    (COROLLA, "7B0", "21", "58", None, None, "fast", "verified_2022", True,
+     {"COROLLAHYBRID_REGEN_COOPERATION": "REGEN_COOPERATION"}, None),
+    (COROLLA, "7D2", "22", "106E", None, None, "medium", "verified_2022", True,
+     {"COROLLAHYBRID_AC_POWER_CONS": "AC_KW"}, None),
+    (COROLLA, "7D2", "22", "15F7", None, None, "medium", "verified_2022", True,
+     {"COROLLAHYBRID_12V_C": "AUX_CURRENT_A"},
+     "12V battery charge/discharge current (+1.8A in READY, -56A under load in IG-ON)."),
+    (UX, "7D2", "22", "1076", None, None, "medium", "verified_2022", True,
+     {"UX_READY": "READY_STATE"}, "1 in READY, 0 in IG-ON."),
+    (COROLLA, "7D2", "22", "1814", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_HYBRID_BAT_T_1": "HV_TEMP_1_C",
+      "COROLLAHYBRID_HYBRID_BAT_T_2": "HV_TEMP_2_C",
+      "COROLLAHYBRID_HYBRID_BAT_T_3": "HV_TEMP_3_C"},
+     "3 HV battery pack thermistors on 7D2; scaled to Celsius (OBDb lists Fahrenheit and 8-bit sensor 2)."),
+    (COROLLA, "7D2", "22", "1802", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_HYBRID_BAT_1_FAN": "HV_FAN_PCT"}, None),
+    (COROLLA, "7D2", "22", "10A4", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_GEN_INVERTER_T": "INV_GEN_C"}, None),
+    (COROLLA, "7D2", "22", "10A5", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_MOTOR_INVERTER_T": "INV_MOTOR_C"}, None),
+    (COROLLA, "7D2", "22", "10A7", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_BOOSTING_CONV_T_HI": "BOOST_CONV_C"}, None),
+    (COROLLA, "7D2", "22", "10B2", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_INVRT_COOLANT_T": "INV_COOLANT_C"}, None),
+    (COROLLA, "7D2", "22", "1040", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_TRANSAXLE_OIL_T": "TRANSAXLE_OIL_C"}, None),
+    (UX, "700", "22", "1F5C", None, None, "slow", "verified_2022", True,
+     {"UX_EOT_V2": "OIL_C"}, None),
+    (COROLLA, "7C0", "22", "1022", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_FLV": "FUEL_LEVEL_L"}, None),
 
-    # --- Alternates for baseline signals: disabled until the probe shows they are better ---
-    (COROLLA, "7D2", "22", "1F9A", None, None, "fast", "sibling_tested", False,
-     {"COROLLAHYBRID_HVBAT_V": "HV_VOLTAGE", "COROLLAHYBRID_HVBAT_C": "HV_CURRENT"}, "Alternate for 01 9A."),
-    (COROLLA, "7D2", "22", "1F5B", None, None, "medium", "unverified", False, {"COROLLAHYBRID_SOC": "HV_SOC"},
-     "Listed as unsupported on the OBDb MY2022 sample; alternate for 01 5B."),
-    (COROLLA, "7D2", "22", "1069", None, None, "fast", "sibling_tested", False,
-     {"COROLLAHYBRID_MOTOR_REGENERATIVE_BREAK": "REGEN_TORQUE_NM"}, "OBDb labels this kW; unit unresolved. Alternate for 7B0 21 48."),
-    (UX, "7E0", "21", "49", None, None, "fast", "unverified", False, {"UX_ACT_ENG_TQ": "ICE_TORQUE_NM"},
-     "Direct Nm torque; alternate for 01 62 x 01 63."),
-    (UX, "700", "22", "F19D", None, None, "fast", "unverified", False, {"UX_ENG_FUEL_RATE": "FUEL_RATE_GS"}, "Alternate for 01 9D."),
-
-    # --- On demand: parked diagnostics only ---
-    (COROLLA, "747", "22", "182E", None, None, "ondemand", "unverified", True, "CELLS", "HV cell/block voltages; count must be detected from response length."),
-    (COROLLA, "747", "22", "1814", None, None, "ondemand", "unverified", True, "ALL", "Per-sensor HV battery temperatures."),
+    # --- Alternates verified on MY2022: kept disabled to avoid duplicate polling ---
+    (COROLLA, "7D2", "22", "1F9A", None, None, "fast", "verified_2022", False,
+     {"COROLLAHYBRID_HVBAT_V": "HV_VOLTAGE", "COROLLAHYBRID_HVBAT_C": "HV_CURRENT"}, "Alternate for 7DF 01 9A."),
+    (COROLLA, "7D2", "22", "1F5B", None, None, "medium", "verified_2022", False,
+     {"COROLLAHYBRID_SOC": "HV_SOC"}, "Alternate for 7DF 01 5B."),
+    (COROLLA, "7D2", "22", "1069", None, None, "fast", "verified_2022", False,
+     {"COROLLAHYBRID_MOTOR_REGENERATIVE_BREAK": "REGEN_TORQUE_NM"},
+     "Confirmed torque/Nm-scale (0 to -175.38, ~3x MG2_TQ), not kW. Alternate for 7B0 21 48."),
 ]
 
 
@@ -88,7 +116,11 @@ def main():
             role = roles.get(s["id"]) if isinstance(roles, dict) else None
             if isinstance(roles, dict) and role is None:
                 continue
-            fmt = {k: v for k, v in s["fmt"].items() if k in ("bix", "len", "mul", "div", "add", "sign", "unit", "nullmin", "nullmax")}
+            override = FMT_OVERRIDES.get((src, src_hdr, svc, pid, s["id"]))
+            if override is not None:
+                fmt = dict(override)
+            else:
+                fmt = {k: v for k, v in s["fmt"].items() if k in ("bix", "len", "mul", "div", "add", "sign", "unit", "nullmin", "nullmax")}
             sig = {"id": s["id"], "name": s.get("name", s["id"]), "fmt": fmt}
             if role:
                 sig["role"] = role
