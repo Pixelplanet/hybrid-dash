@@ -2,6 +2,7 @@ package com.tomwi.hybriddash.auto
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.view.Surface
 import androidx.car.app.AppManager
@@ -22,9 +23,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tomwi.hybriddash.HybridApp
+import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.render.DashView
 import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class HybridCarAppService : CarAppService() {
@@ -38,7 +39,14 @@ class HybridCarAppService : CarAppService() {
         }
 
     override fun onCreateSession(): Session = object : Session() {
-        override fun onCreateScreen(intent: Intent): Screen = HybridCarScreen(carContext)
+        private var screen: HybridCarScreen? = null
+
+        override fun onCreateScreen(intent: Intent): Screen =
+            HybridCarScreen(carContext).also { screen = it }
+
+        override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+            screen?.onCarConfigChanged()
+        }
     }
 }
 
@@ -49,6 +57,7 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
     private var surface: Surface? = null
     private var bounds = Rect()
     private var visibleArea = Rect()
+    private var stableArea = Rect()
     private var view = DashView.DRIVE
 
     init {
@@ -60,12 +69,14 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
         app.ensureSessionRunning()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    render()
-                    delay(FRAME_MS)
-                }
+                app.repository.state.collect { render(it) }
             }
         }
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        surface = null
+        carContext.getCarService(AppManager::class.java).setSurfaceCallback(null)
     }
 
     override fun onGetTemplate(): Template {
@@ -73,11 +84,19 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
             .setTitle(if (view == DashView.DRIVE) "Thermal" else "Drive")
             .setOnClickListener {
                 view = if (view == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
+                render()
                 invalidate()
             }
             .build()
+        val reconnect = Action.Builder()
+            .setTitle("Reconnect")
+            .setOnClickListener {
+                app.restartSession()
+                render()
+            }
+            .build()
         return NavigationTemplate.Builder()
-            .setActionStrip(ActionStrip.Builder().addAction(toggle).build())
+            .setActionStrip(ActionStrip.Builder().addAction(toggle).addAction(reconnect).build())
             .build()
     }
 
@@ -92,22 +111,32 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
         render()
     }
 
+    override fun onStableAreaChanged(stableArea: Rect) {
+        this.stableArea = stableArea
+        render()
+    }
+
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
         surface = null
     }
 
-    private fun render() {
+    fun onCarConfigChanged() {
+        render()
+    }
+
+    private fun render(state: HybridTelemetryState = app.repository.state.value) {
         val target = surface?.takeIf { it.isValid } ?: return
+        val area = when {
+            !stableArea.isEmpty -> stableArea
+            !visibleArea.isEmpty -> visibleArea
+            else -> bounds
+        }
+        if (area.isEmpty) return
         val canvas = target.lockHardwareCanvas()
         try {
-            val area = if (visibleArea.isEmpty) bounds else visibleArea
-            renderer.draw(canvas, area, app.repository.state.value, view, carContext.isDarkMode)
+            renderer.draw(canvas, area, state, view, carContext.isDarkMode)
         } finally {
             target.unlockCanvasAndPost(canvas)
         }
-    }
-
-    private companion object {
-        const val FRAME_MS = 100L
     }
 }

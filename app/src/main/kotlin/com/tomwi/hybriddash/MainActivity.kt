@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -50,6 +51,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -199,6 +201,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DashboardTab(
     state: HybridTelemetryState,
@@ -206,15 +209,51 @@ private fun DashboardTab(
     onToggleCanvas: () -> Unit,
 ) {
     val renderer = remember { TelemetryCanvasRenderer() }
+    var splitPreview by remember { mutableStateOf(false) }
+    var darkPreview by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Canvas(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).clickable(onClick = onToggleCanvas),
+        Box(
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF050709)),
+            contentAlignment = Alignment.Center,
         ) {
-            drawIntoCanvas {
-                renderer.draw(it.nativeCanvas, Rect(0, 0, size.width.toInt(), size.height.toInt()), state, canvasView, dark = true)
+            val canvasModifier = if (splitPreview) {
+                Modifier.fillMaxWidth(0.68f).aspectRatio(1f)
+            } else {
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+            }
+            Canvas(canvasModifier.clickable(onClick = onToggleCanvas)) {
+                drawIntoCanvas {
+                    renderer.draw(
+                        it.nativeCanvas,
+                        Rect(0, 0, size.width.toInt(), size.height.toInt()),
+                        state,
+                        canvasView,
+                        dark = darkPreview,
+                    )
+                }
             }
         }
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = canvasView == DashView.THERMAL,
+                onClick = onToggleCanvas,
+                label = { Text(if (canvasView == DashView.DRIVE) "Drive" else "Thermal") },
+            )
+            FilterChip(
+                selected = splitPreview,
+                onClick = { splitPreview = !splitPreview },
+                label = { Text(if (splitPreview) "Split 1:1" else "Wide 16:9") },
+            )
+            FilterChip(
+                selected = !darkPreview,
+                onClick = { darkPreview = !darkPreview },
+                label = { Text(if (darkPreview) "Night" else "Day") },
+            )
+        }
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "${state.source} (${state.link}) · ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · ${state.disabledCommands} disabled",
                 style = MaterialTheme.typography.bodySmall,

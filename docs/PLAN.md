@@ -65,10 +65,10 @@ polling, so an unsupported PID costs nothing after the first seconds.
 - Tabbed Material 3 Compose UI (`Dash`, `Thermal`, `Trips`, `Adapter`) + data-source switcher (`MY2022 Drive Replay`, `Simulator`, `OBD Adapter`).
 - SQLite `TripDatabase` + `TripRecorder` for trips, 1 Hz telemetry samples, and brake events, with CSV / JSON share export via `FileProvider`.
 
-### Phase 4: Android Auto polish
-- Verify on the Desktop Head Unit: action strip limits, visible-area changes, day / night.
-- Layout for narrow and split-screen surfaces; reconnect action.
-- Render only when the state changed.
+### Phase 4: Android Auto polish (code done; DHU check pending SDK extra)
+- Event-driven rendering on `repository.state` changes, view toggles, surface/visible/stable area changes (`onStableAreaChanged`), and head-unit dark/light switches (`onCarConfigurationChanged`).
+- Responsive `LayoutMode.COMPACT` layout in `TelemetryCanvasRenderer` for narrow and Coolwalk split-screen surfaces, plus a `"Reconnect"` action in the Android Auto `ActionStrip` and `Drive`/`Thermal`, `Wide 16:9`/`Split 1:1`, `Night`/`Day` preview toggles on the phone dashboard.
+- Guarded with `TemplateConstraintsTest` and `TelemetryCanvasRendererTest`; interactive DHU verification remains pending installation of `extras;google;auto` via Android Studio SDK Manager.
 
 ### Phase 5: on the car
 - Release signing, upload the `personal` bundle to Play Internal App Sharing.
