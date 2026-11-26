@@ -13,6 +13,7 @@ Plan and open questions: `docs/PLAN.md`.
 - Core tests: `./gradlew :core:test`
 - Everything: `./gradlew :core:test :app:testPersonalDebugUnitTest :app:assemblePersonalDebug :app:assemblePublicDebug`
 - Regenerate profile: `python tools/build_profile.py`
+- Laptop probe tests: `python -m unittest discover -s tools -p "test_*.py" -v` (see `docs/LAPTOP_PROBE.md` for running on the car)
 - Emulator: `$LOCALAPPDATA/Android/Sdk/emulator/emulator -avd Medium_Phone_API_36.1`;
   adb is at `$LOCALAPPDATA/Android/Sdk/platform-tools/adb` (not on PATH).
 
