@@ -23,6 +23,10 @@ data class TripSummary(
     val maxIceKw: Double,
     val brakeEvents: Int,
     val avgRegenShare: Double?,
+    val regenBrakeWh: Double = 0.0,
+    val engineChargeWh: Double = 0.0,
+    val avgIceEffPct: Double? = null,
+    val avgHybridEffPct: Double? = null,
 )
 
 data class TripSample(
@@ -39,6 +43,14 @@ data class TripSample(
     val auxV: Double?,
     val auxA: Double?,
     val brake: String,
+    val gpsLat: Double? = null,
+    val gpsLon: Double? = null,
+    val gpsAltM: Double? = null,
+    val gpsSpeedKmh: Double? = null,
+    val iceEffPct: Double? = null,
+    val hybridEffPct: Double? = null,
+    val regenBrakeWh: Double? = null,
+    val engineChargeWh: Double? = null,
 )
 
 data class RecordedBrakeEvent(
@@ -48,7 +60,7 @@ data class RecordedBrakeEvent(
     val regenShare: Double,
 )
 
-/** SQLite trip, telemetry sample, and brake-event store with CSV/JSON export. */
+/** SQLite trip, telemetry sample, GPS track, and brake-event store with CSV/JSON export. */
 class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -70,7 +82,11 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                 max_speed_kmh REAL NOT NULL DEFAULT 0,
                 max_ice_kw REAL NOT NULL DEFAULT 0,
                 brake_events INTEGER NOT NULL DEFAULT 0,
-                avg_regen_share REAL
+                avg_regen_share REAL,
+                regen_brake_wh REAL NOT NULL DEFAULT 0,
+                engine_charge_wh REAL NOT NULL DEFAULT 0,
+                avg_ice_eff_pct REAL,
+                avg_hybrid_eff_pct REAL
             )
             """.trimIndent(),
         )
@@ -91,7 +107,15 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                 hv_max_c REAL,
                 aux_v REAL,
                 aux_a REAL,
-                brake TEXT NOT NULL
+                brake TEXT NOT NULL,
+                gps_lat REAL,
+                gps_lon REAL,
+                gps_alt_m REAL,
+                gps_speed_kmh REAL,
+                ice_eff_pct REAL,
+                hybrid_eff_pct REAL,
+                regen_brake_wh REAL,
+                engine_charge_wh REAL
             )
             """.trimIndent(),
         )
@@ -111,7 +135,22 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         db.execSQL("CREATE INDEX idx_brakes_trip ON brake_events(trip_id, timestamp_ms)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN regen_brake_wh REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE trips ADD COLUMN engine_charge_wh REAL NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE trips ADD COLUMN avg_ice_eff_pct REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN avg_hybrid_eff_pct REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN gps_lat REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN gps_lon REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN gps_alt_m REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN gps_speed_kmh REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN ice_eff_pct REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN hybrid_eff_pct REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN regen_brake_wh REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN engine_charge_wh REAL")
+        }
+    }
 
     fun startTrip(source: String, startedMs: Long): Long {
         val values = ContentValues().apply {
@@ -137,6 +176,14 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             putNullable("aux_v", sample.auxV)
             putNullable("aux_a", sample.auxA)
             put("brake", sample.brake)
+            putNullable("gps_lat", sample.gpsLat)
+            putNullable("gps_lon", sample.gpsLon)
+            putNullable("gps_alt_m", sample.gpsAltM)
+            putNullable("gps_speed_kmh", sample.gpsSpeedKmh)
+            putNullable("ice_eff_pct", sample.iceEffPct)
+            putNullable("hybrid_eff_pct", sample.hybridEffPct)
+            putNullable("regen_brake_wh", sample.regenBrakeWh)
+            putNullable("engine_charge_wh", sample.engineChargeWh)
         }
         writableDatabase.insertOrThrow("samples", null, values)
     }
@@ -162,6 +209,10 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         maxIceKw: Double,
         brakeEvents: Int,
         avgRegenShare: Double?,
+        regenBrakeWh: Double = 0.0,
+        engineChargeWh: Double = 0.0,
+        avgIceEffPct: Double? = null,
+        avgHybridEffPct: Double? = null,
     ) {
         val values = ContentValues().apply {
             if (endedMs != null) put("ended_ms", endedMs) else putNull("ended_ms")
@@ -172,6 +223,10 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             put("max_ice_kw", maxIceKw)
             put("brake_events", brakeEvents)
             putNullable("avg_regen_share", avgRegenShare)
+            put("regen_brake_wh", regenBrakeWh)
+            put("engine_charge_wh", engineChargeWh)
+            putNullable("avg_ice_eff_pct", avgIceEffPct)
+            putNullable("avg_hybrid_eff_pct", avgHybridEffPct)
         }
         writableDatabase.update("trips", values, "id = ?", arrayOf(tripId.toString()))
     }
@@ -181,7 +236,8 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         readableDatabase.rawQuery(
             """
             SELECT id, started_ms, ended_ms, source, distance_km, fuel_l, avg_l100,
-                   max_speed_kmh, max_ice_kw, brake_events, avg_regen_share
+                   max_speed_kmh, max_ice_kw, brake_events, avg_regen_share,
+                   regen_brake_wh, engine_charge_wh, avg_ice_eff_pct, avg_hybrid_eff_pct
             FROM trips
             ORDER BY started_ms DESC, id DESC
             """.trimIndent(),
@@ -195,11 +251,15 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                     source = c.getString(3),
                     distanceKm = c.getDouble(4),
                     fuelL = c.getDouble(5),
-                    avgL100 = if (c.isNull(6)) null else c.getDouble(6),
+                    avgL100 = c.optDouble(6),
                     maxSpeedKmh = c.getDouble(7),
                     maxIceKw = c.getDouble(8),
                     brakeEvents = c.getInt(9),
-                    avgRegenShare = if (c.isNull(10)) null else c.getDouble(10),
+                    avgRegenShare = c.optDouble(10),
+                    regenBrakeWh = c.getDouble(11),
+                    engineChargeWh = c.getDouble(12),
+                    avgIceEffPct = c.optDouble(13),
+                    avgHybridEffPct = c.optDouble(14),
                 )
             }
         }
@@ -211,7 +271,9 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         readableDatabase.rawQuery(
             """
             SELECT timestamp_ms, speed_kmh, ice_rpm, ice_kw, hv_kw, soc_pct, bsfc,
-                   coolant_c, oil_c, hv_max_c, aux_v, aux_a, brake
+                   coolant_c, oil_c, hv_max_c, aux_v, aux_a, brake,
+                   gps_lat, gps_lon, gps_alt_m, gps_speed_kmh,
+                   ice_eff_pct, hybrid_eff_pct, regen_brake_wh, engine_charge_wh
             FROM samples
             WHERE trip_id = ?
             ORDER BY timestamp_ms ASC, id ASC
@@ -233,6 +295,14 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                     auxV = c.optDouble(10),
                     auxA = c.optDouble(11),
                     brake = c.getString(12),
+                    gpsLat = c.optDouble(13),
+                    gpsLon = c.optDouble(14),
+                    gpsAltM = c.optDouble(15),
+                    gpsSpeedKmh = c.optDouble(16),
+                    iceEffPct = c.optDouble(17),
+                    hybridEffPct = c.optDouble(18),
+                    regenBrakeWh = c.optDouble(19),
+                    engineChargeWh = c.optDouble(20),
                 )
             }
         }
@@ -271,17 +341,29 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         val samples = getSamples(tripId)
         val file = exportFile(context, trip, "csv")
         file.bufferedWriter().use { w ->
-            w.appendLine("timestamp_ms,speed_kmh,ice_rpm,ice_kw,hv_kw,soc_pct,bsfc_gkwh,coolant_c,oil_c,hv_max_c,aux_v,aux_a,brake")
+            w.appendLine(
+                "timestamp_ms,speed_kmh,gps_speed_kmh,gps_lat,gps_lon,gps_alt_m," +
+                    "ice_rpm,ice_kw,hv_kw,soc_pct,bsfc_gkwh,ice_eff_pct,hybrid_eff_pct," +
+                    "regen_brake_wh,engine_charge_wh,coolant_c,oil_c,hv_max_c,aux_v,aux_a,brake",
+            )
             for (s in samples) {
                 w.appendLine(
                     listOf(
                         s.timestampMs.toString(),
                         s.speedKmh.csvStr(),
+                        s.gpsSpeedKmh.csvStr(),
+                        s.gpsLat.csvCoord(),
+                        s.gpsLon.csvCoord(),
+                        s.gpsAltM.csvStr(),
                         s.iceRpm.csvStr(),
                         s.iceKw.csvStr(),
                         s.hvKw.csvStr(),
                         s.socPct.csvStr(),
                         s.bsfc.csvStr(),
+                        s.iceEffPct.csvStr(),
+                        s.hybridEffPct.csvStr(),
+                        s.regenBrakeWh.csvStr(),
+                        s.engineChargeWh.csvStr(),
                         s.coolantC.csvStr(),
                         s.oilC.csvStr(),
                         s.hvMaxC.csvStr(),
@@ -309,6 +391,10 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             put("avg_l100", trip.avgL100 ?: JSONObject.NULL)
             put("max_speed_kmh", trip.maxSpeedKmh)
             put("max_ice_kw", trip.maxIceKw)
+            put("regen_brake_wh", trip.regenBrakeWh)
+            put("engine_charge_wh", trip.engineChargeWh)
+            put("avg_ice_eff_pct", trip.avgIceEffPct ?: JSONObject.NULL)
+            put("avg_hybrid_eff_pct", trip.avgHybridEffPct ?: JSONObject.NULL)
             put("brake_events", JSONArray().apply {
                 for (b in brakes) {
                     put(
@@ -327,11 +413,19 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                         JSONObject().apply {
                             put("t", s.timestampMs)
                             put("speed_kmh", s.speedKmh ?: JSONObject.NULL)
+                            put("gps_speed_kmh", s.gpsSpeedKmh ?: JSONObject.NULL)
+                            put("gps_lat", s.gpsLat ?: JSONObject.NULL)
+                            put("gps_lon", s.gpsLon ?: JSONObject.NULL)
+                            put("gps_alt_m", s.gpsAltM ?: JSONObject.NULL)
                             put("ice_rpm", s.iceRpm ?: JSONObject.NULL)
                             put("ice_kw", s.iceKw ?: JSONObject.NULL)
                             put("hv_kw", s.hvKw ?: JSONObject.NULL)
                             put("soc_pct", s.socPct ?: JSONObject.NULL)
                             put("bsfc", s.bsfc ?: JSONObject.NULL)
+                            put("ice_eff_pct", s.iceEffPct ?: JSONObject.NULL)
+                            put("hybrid_eff_pct", s.hybridEffPct ?: JSONObject.NULL)
+                            put("regen_brake_wh", s.regenBrakeWh ?: JSONObject.NULL)
+                            put("engine_charge_wh", s.engineChargeWh ?: JSONObject.NULL)
                             put("coolant_c", s.coolantC ?: JSONObject.NULL)
                             put("oil_c", s.oilC ?: JSONObject.NULL)
                             put("hv_max_c", s.hvMaxC ?: JSONObject.NULL)
@@ -364,8 +458,11 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
     private fun Double?.csvStr(): String =
         if (this == null) "" else String.format(Locale.US, "%.3f", this)
 
+    private fun Double?.csvCoord(): String =
+        if (this == null) "" else String.format(Locale.US, "%.6f", this)
+
     private companion object {
         const val DB_NAME = "hybriddash_trips.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 }

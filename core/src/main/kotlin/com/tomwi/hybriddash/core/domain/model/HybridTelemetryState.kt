@@ -27,6 +27,15 @@ data class Temperatures(
     val transaxleOilC: Double? = null,
 )
 
+data class GpsFix(
+    val latitude: Double,
+    val longitude: Double,
+    val altitudeM: Double? = null,
+    val speedKmh: Double? = null,
+    val accuracyM: Float? = null,
+    val timestampMs: Long = 0L,
+)
+
 /** Everything the phone UI, Android Auto and the trip logger render. Null means "not available right now". */
 data class HybridTelemetryState(
     val link: LinkState = LinkState.DISCONNECTED,
@@ -47,6 +56,13 @@ data class HybridTelemetryState(
     val fuelLph: Double? = null,
     val bsfcGkWh: Double? = null,
     val bsfcBand: BsfcBand? = null,
+    val iceThermalEffPct: Double? = null,
+    val tripIceThermalEffPct: Double? = null,
+    val hybridThermalEffPct: Double? = null,
+    val tripHybridThermalEffPct: Double? = null,
+    val regenBrakeWh: Double = 0.0,
+    val engineChargeWh: Double = 0.0,
+    val hvDischargeWh: Double = 0.0,
     val instantL100: Double? = null,
     val avgL100: Double? = null,
     val tripKm: Double = 0.0,
@@ -64,6 +80,13 @@ data class HybridTelemetryState(
     val fuelLevelL: Double? = null,
     val hvFanPct: Double? = null,
     val temps: Temperatures = Temperatures(),
+    val gpsLat: Double? = null,
+    val gpsLon: Double? = null,
+    val gpsAltM: Double? = null,
+    val gpsSpeedKmh: Double? = null,
+    val gpsAccuracyM: Float? = null,
+    /** Positive when the vehicle speedometer reads higher than GPS speed. */
+    val speedDeltaKmh: Double? = null,
     val requestsPerSecond: Double = 0.0,
     val disabledCommands: Int = 0,
 )

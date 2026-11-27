@@ -16,11 +16,13 @@ import com.tomwi.hybriddash.HybridApp
 import com.tomwi.hybriddash.MainActivity
 import com.tomwi.hybriddash.R
 import com.tomwi.hybriddash.core.domain.TelemetrySession
+import com.tomwi.hybriddash.core.domain.model.GpsFix
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
 import com.tomwi.hybriddash.core.obd.sim.ReplayElmAdapter
+import com.tomwi.hybriddash.core.obd.sim.SyntheticGpsTrack
 import com.tomwi.hybriddash.data.TripRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,14 +34,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Owns the active [TelemetrySession] and [TripRecorder], keeping them alive under a `connectedDevice`
- * foreground notification once `BLUETOOTH_CONNECT` is granted.
+ * Owns the active [TelemetrySession], optional [GpsTracker], and [TripRecorder], keeping them alive
+ * under a foreground notification when Bluetooth/Location permissions are granted.
  */
 class ObdForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var sessionJob: Job? = null
     private var recorderJob: Job? = null
     private var notifyJob: Job? = null
+    private var gpsTracker: GpsTracker? = null
     private var isForeground = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -58,11 +61,13 @@ class ObdForegroundService : Service() {
         val app = application as HybridApp
         val cfg = app.settings.config.value
         val restart = intent?.getBooleanExtra(EXTRA_RESTART, false) == true
+        val hasBt = hasBluetoothConnectPermission(this)
+        val hasLoc = hasLocationPermission(this)
 
         if (cfg.source == DataSource.ADAPTER) {
-            if (!hasBluetoothConnectPermission(this) || cfg.deviceAddress.isNullOrBlank()) {
+            if (!hasBt || cfg.deviceAddress.isNullOrBlank()) {
                 val label = when {
-                    !hasBluetoothConnectPermission(this) -> "Bluetooth permission required"
+                    !hasBt -> "Bluetooth permission required"
                     else -> "No OBD adapter selected"
                 }
                 app.repository.publish(HybridTelemetryState(link = LinkState.ERROR, source = label))
@@ -71,12 +76,15 @@ class ObdForegroundService : Service() {
             }
         }
 
-        if (hasBluetoothConnectPermission(this)) {
+        var fgTypes = 0
+        if (hasBt) fgTypes = fgTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        if (hasLoc) fgTypes = fgTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (fgTypes != 0) {
             ServiceCompat.startForeground(
                 this,
                 NOTIF_ID,
                 buildNotification(app.repository.state.value),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                fgTypes,
             )
             isForeground = true
         } else {
@@ -90,6 +98,8 @@ class ObdForegroundService : Service() {
             recorderJob = null
             notifyJob?.cancel()
             notifyJob = null
+            gpsTracker?.stop()
+            gpsTracker = null
         }
 
         if (sessionJob?.isActive != true) {
@@ -103,11 +113,29 @@ class ObdForegroundService : Service() {
                     description = cfg.deviceName ?: cfg.deviceAddress,
                 )
             }
+            val gpsProvider: (Double?, Long) -> GpsFix? = when (cfg.source) {
+                DataSource.ADAPTER -> {
+                    if (hasLoc) {
+                        val tracker = GpsTracker(this).also { gpsTracker = it }
+                        tracker.start()
+                        val fn: (Double?, Long) -> GpsFix? = { _, _ -> tracker.latest() }
+                        fn
+                    } else {
+                        val fn: (Double?, Long) -> GpsFix? = { _, _ -> null }
+                        fn
+                    }
+                }
+                DataSource.REPLAY, DataSource.SIMULATOR -> {
+                    val synthetic = SyntheticGpsTrack()
+                    val fn: (Double?, Long) -> GpsFix? = { speedKmh, nowMs -> synthetic.update(speedKmh, nowMs) }
+                    fn
+                }
+            }
             recorderJob = serviceScope.launch {
                 TripRecorder(app.tripDatabase).observe(app.repository.state)
             }
             sessionJob = serviceScope.launch {
-                TelemetrySession(transport, profile, app.repository).run()
+                TelemetrySession(transport, profile, app.repository, gpsProvider = gpsProvider).run()
             }
             notifyJob = serviceScope.launch {
                 app.repository.state
@@ -131,6 +159,8 @@ class ObdForegroundService : Service() {
         recorderJob = null
         notifyJob?.cancel()
         notifyJob = null
+        gpsTracker?.stop()
+        gpsTracker = null
         val app = application as HybridApp
         app.repository.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = "Stopped"))
         if (isForeground) {
@@ -144,6 +174,8 @@ class ObdForegroundService : Service() {
         sessionJob?.cancel()
         recorderJob?.cancel()
         notifyJob?.cancel()
+        gpsTracker?.stop()
+        gpsTracker = null
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -202,7 +234,7 @@ class ObdForegroundService : Service() {
             val intent = Intent(context, ObdForegroundService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_RESTART, restart)
-            if (hasBluetoothConnectPermission(context)) {
+            if (hasBluetoothConnectPermission(context) || hasLocationPermission(context)) {
                 ContextCompat.startForegroundService(context, intent)
             } else {
                 context.startService(intent)

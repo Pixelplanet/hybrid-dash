@@ -1,15 +1,23 @@
 package com.tomwi.hybriddash.core
 
+import com.tomwi.hybriddash.core.domain.TelemetryAssembler
 import com.tomwi.hybriddash.core.domain.calculator.BrakeCoachAnalyzer
 import com.tomwi.hybriddash.core.domain.calculator.BsfcCalculator
+import com.tomwi.hybriddash.core.domain.calculator.EfficiencyCalculator
 import com.tomwi.hybriddash.core.domain.calculator.FuelCalculator
 import com.tomwi.hybriddash.core.domain.calculator.PowerCalculator
 import com.tomwi.hybriddash.core.domain.calculator.WarmupStageDetector
 import com.tomwi.hybriddash.core.domain.model.BrakeState
 import com.tomwi.hybriddash.core.domain.model.BsfcBand
+import com.tomwi.hybriddash.core.domain.model.GpsFix
 import com.tomwi.hybriddash.core.domain.model.WarmupStage
+import com.tomwi.hybriddash.core.obd.polling.PollStats
+import com.tomwi.hybriddash.core.obd.signals.SignalRole
+import com.tomwi.hybriddash.core.obd.signals.SignalRole.*
+import com.tomwi.hybriddash.core.obd.sim.SyntheticGpsTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DomainTest {
@@ -70,5 +78,78 @@ class DomainTest {
         assertEquals(BrakeState.FRICTION, coach.update(true, null, 11.0, 45.0, 200L, slaMa = 58.0, slrMa = 127.0, regenCoop = true))
         // Low-speed friction-only stop: regenCoop=false, SLR=127 mA
         assertEquals(BrakeState.FRICTION, coach.update(true, null, 0.0, 15.0, 400L, slaMa = 55.0, slrMa = 127.0, regenCoop = false))
+    }
+
+    @Test fun `efficiency calculator computes ICE and hybrid thermal efficiency`() {
+        // 204 g/kWh at 30 kW == 1.70 g/s -> ~41.0% thermal efficiency
+        assertEquals(41.04, EfficiencyCalculator.iceThermalEffPct(1.70, 30.0)!!, 0.2)
+        // 225 g/kWh at 30 kW == 1.875 g/s -> ~37.2%
+        assertEquals(37.21, EfficiencyCalculator.iceThermalEffPct(1.875, 30.0)!!, 0.2)
+        assertNull(EfficiencyCalculator.iceThermalEffPct(0.5, 1.0))
+
+        val hybridChg = EfficiencyCalculator.hybridInstantEffPct(1.70, 30.0, -10.0)!!
+        assertEquals(39.40, hybridChg, 0.25)
+    }
+
+    @Test fun `assembler separates brake regen from engine charge and compares GPS speed`() {
+        val asm = TelemetryAssembler("Test")
+        val stats = PollStats(requestsPerSecond = 15.0)
+        // 1) Engine driving + charging battery while pressing accelerator
+        for (sec in 0..30) {
+            asm.update(
+                mapOf(
+                    SPEED_KMH to 60.0,
+                    ICE_RPM to 2400.0,
+                    ICE_TORQUE_NM to 125.0, // ~31.4 kW
+                    FUEL_RATE_GS to 1.90,
+                    HV_VOLTAGE to 220.0,
+                    HV_CURRENT to -36.36, // ~ -8.0 kW (charging)
+                    ACCEL_PEDAL to 28.0,
+                ),
+                nowMs = sec * 1_000L,
+                stats = stats,
+                gps = GpsFix(48.77, 9.18, speedKmh = 57.0, timestampMs = sec * 1_000L),
+            )
+        }
+        val mid = asm.update(
+            mapOf(SPEED_KMH to 60.0),
+            nowMs = 31_000L,
+            stats = stats,
+            gps = GpsFix(48.77, 9.18, speedKmh = 57.0, timestampMs = 31_000L),
+        )
+        assertTrue("Expected engine charging Wh > 0", mid.engineChargeWh > 50.0)
+        assertEquals(0.0, mid.regenBrakeWh, 0.01)
+        assertEquals(3.0, mid.speedDeltaKmh!!, 0.01)
+        assertTrue((mid.tripIceThermalEffPct ?: 0.0) in 35.0..42.0)
+        assertTrue((mid.tripHybridThermalEffPct ?: 0.0) in 25.0..45.0)
+
+        // 2) Pure regenerative braking event
+        val end = asm.update(
+            mapOf(
+                SPEED_KMH to 42.0,
+                ICE_RPM to 0.0,
+                ICE_TORQUE_NM to 0.0,
+                FUEL_RATE_GS to 0.0,
+                HV_VOLTAGE to 220.0,
+                HV_CURRENT to -54.5, // ~ -12.0 kW regen
+                ACCEL_PEDAL to 0.0,
+                STOP_LIGHT to 1.0,
+                BRAKE_SLA_MA to 0.0,
+                BRAKE_SLR_MA to 36.0,
+                REGEN_COOPERATION to 1.0,
+            ),
+            nowMs = 33_000L,
+            stats = stats,
+            gps = GpsFix(48.78, 9.19, speedKmh = 40.5, timestampMs = 33_000L),
+        )
+        assertTrue("Expected brake regen Wh > 0", end.regenBrakeWh > 3.0)
+    }
+
+    @Test fun `synthetic gps track advances position with realistic speed delta`() {
+        val track = SyntheticGpsTrack()
+        val p0 = track.update(82.0, 0L)
+        val p1 = track.update(82.0, 20_000L)
+        assertTrue(p1.latitude != p0.latitude || p1.longitude != p0.longitude)
+        assertEquals(82.0 / 1.035, p1.speedKmh!!, 0.05)
     }
 }

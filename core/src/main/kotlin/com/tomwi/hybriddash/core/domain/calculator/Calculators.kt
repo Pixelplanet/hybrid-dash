@@ -37,3 +37,32 @@ object FuelCalculator {
     fun litresPer100Km(litresPerHour: Double, speedKmh: Double): Double? =
         if (speedKmh < MIN_SPEED_KMH) null else litresPerHour / speedKmh * 100.0
 }
+
+/** Instantaneous ICE and hybrid powertrain thermal efficiency using EN228 gasoline LHV. */
+object EfficiencyCalculator {
+    const val GASOLINE_LHV_KJ_PER_G = 43.0
+
+    fun fuelInputKw(fuelGramsPerSecond: Double): Double =
+        (fuelGramsPerSecond * GASOLINE_LHV_KJ_PER_G).coerceAtLeast(0.0)
+
+    fun iceThermalEffPct(fuelGramsPerSecond: Double, iceKw: Double): Double? {
+        if (iceKw < BsfcCalculator.MIN_KW || fuelGramsPerSecond <= 0.0) return null
+        val fuelKw = fuelInputKw(fuelGramsPerSecond)
+        if (fuelKw <= 0.0) return null
+        return (iceKw / fuelKw * 100.0).coerceIn(0.0, 60.0)
+    }
+
+    /** Instantaneous useful hybrid output from current fuel, weighting MG charge path efficiency. */
+    fun hybridInstantEffPct(fuelGramsPerSecond: Double, iceKw: Double, hvKw: Double?): Double? {
+        if (iceKw < BsfcCalculator.MIN_KW || fuelGramsPerSecond <= 0.0) return null
+        val fuelKw = fuelInputKw(fuelGramsPerSecond)
+        if (fuelKw <= 0.0) return null
+        val hv = hvKw ?: 0.0
+        val effectiveKw = if (hv < 0.0) {
+            (iceKw + hv).coerceAtLeast(0.0) + (-hv) * 0.88
+        } else {
+            iceKw * 0.96
+        }
+        return (effectiveKw / fuelKw * 100.0).coerceIn(0.0, 60.0)
+    }
+}

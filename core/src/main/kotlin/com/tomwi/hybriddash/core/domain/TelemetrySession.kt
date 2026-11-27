@@ -1,10 +1,12 @@
 package com.tomwi.hybriddash.core.domain
 
+import com.tomwi.hybriddash.core.domain.model.GpsFix
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.domain.repository.TelemetryRepository
 import com.tomwi.hybriddash.core.obd.polling.PollingScheduler
 import com.tomwi.hybriddash.core.obd.protocol.ElmClient
+import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.transport.ObdTransport
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,7 @@ class TelemetrySession(
     private val profile: VehicleProfile,
     private val repository: TelemetryRepository,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val gpsProvider: (Double?, Long) -> GpsFix? = { _, _ -> null },
 ) {
     /** Runs until the calling coroutine is cancelled. */
     suspend fun run() {
@@ -32,9 +35,13 @@ class TelemetrySession(
                 client.initialize()
                 val scheduler = PollingScheduler(client, profile, clockMs)
                 backoffMs = 1000L
+                var lastSpeedKmh: Double? = null
                 while (true) {
                     val values = scheduler.runCycle()
-                    repository.publish(assembler.update(values, clockMs(), scheduler.stats))
+                    values[SignalRole.SPEED_KMH]?.let { lastSpeedKmh = it }
+                    val now = clockMs()
+                    val gps = gpsProvider(lastSpeedKmh, now)
+                    repository.publish(assembler.update(values, now, scheduler.stats, gps))
                     yield()
                 }
             } catch (e: CancellationException) {

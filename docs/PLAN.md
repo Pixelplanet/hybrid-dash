@@ -63,11 +63,12 @@ polling, so an unsupported PID costs nothing after the first seconds.
 
 ### Phase 3: phone UI and logging (done)
 - Tabbed Material 3 Compose UI (`Dash`, `Thermal`, `Trips`, `Adapter`) + data-source switcher (`MY2022 Drive Replay`, `Simulator`, `OBD Adapter`).
-- SQLite `TripDatabase` + `TripRecorder` for trips, 1 Hz telemetry samples, and brake events, with CSV / JSON share export via `FileProvider`.
+- SQLite `TripDatabase` (v2) + `TripRecorder` + `GpsTracker` (`SyntheticGpsTrack` offline) recording 1 Hz telemetry, brake regen vs. engine charge energy (Wh), instant & trip ICE / hybrid thermal efficiency (%), GPS route/altitude, and OBD-vs-GPS speed delta, with an interactive **Trip Map & Datapoint Inspector** plus CSV / JSON share export via `FileProvider`.
 
 ### Phase 4: Android Auto polish (code done; DHU check pending SDK extra)
 - Event-driven rendering on `repository.state` changes, view toggles, surface/visible/stable area changes (`onStableAreaChanged`), and head-unit dark/light switches (`onCarConfigurationChanged`).
-- Responsive `LayoutMode.COMPACT` layout in `TelemetryCanvasRenderer` for narrow and Coolwalk split-screen surfaces, plus a `"Reconnect"` action in the Android Auto `ActionStrip` and `Drive`/`Thermal`, `Wide 16:9`/`Split 1:1`, `Night`/`Day` preview toggles on the phone dashboard.
+- Efficiency-first Drive canvas (hero thermal efficiency + trip AVG/SYS %, Brake Regen Wh vs. Engine Charge Wh, compact speedometer + GPS speed/delta, BSFC/HV/SOC bars, and Brake Coach) across both `WIDE` and `COMPACT` Coolwalk layouts, plus `"Reconnect"` in the Android Auto `ActionStrip` and `Drive`/`Thermal`, `Wide 16:9`/`Split 1:1`, `Night`/`Day` phone preview toggles.
+- Note on Play Store review: Google Play enforces strict template rules on `NAVIGATION` category apps; **Google Play Internal App Sharing** (covered in `docs/RELEASE.md`) sidesteps full Play review while still trusting Android Auto on stock phones.
 - Guarded with `TemplateConstraintsTest` and `TelemetryCanvasRendererTest`; interactive DHU verification remains pending installation of `extras;google;auto` via Android Studio SDK Manager.
 
 ### Phase 5: on the car (packaging & signing ready)

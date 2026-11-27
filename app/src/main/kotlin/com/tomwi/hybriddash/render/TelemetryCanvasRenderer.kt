@@ -79,7 +79,7 @@ class TelemetryCanvasRenderer {
         val barTop = b.top + h * 0.12f
         val barBottom = b.bottom - h * 0.14f
         val barW = b.width * 0.07f
-        val gap = b.width * 0.05f
+        val gap = b.width * 0.045f
 
         val iceX = b.left + gap / 2
         labeledPowerBar(c, "ICE", num(s.iceKw, 0, "kW"), iceX, barTop, barW, barBottom, 0f, ((s.iceKw ?: 0.0) / ICE_MAX_KW).toFloat(), iceColor(s, p), b.top + h * 0.08f, b.bottom, h * 0.07f, h * 0.075f, p)
@@ -88,26 +88,95 @@ class TelemetryCanvasRenderer {
         val hv = ((s.hvKw ?: 0.0) / HV_MAX_KW).toFloat().coerceIn(-1f, 1f)
         labeledPowerBar(c, "HV", num(s.hvKw, 0, "kW"), hvX, barTop, barW, barBottom, 0.5f, 0.5f + hv / 2, hvColor(hv), b.top + h * 0.08f, b.bottom, h * 0.07f, h * 0.075f, p)
 
-        drawSpeedCluster(c, b.centerX, b.top, h, s, p)
-
         val socX = b.right - gap / 2 - barW
         labeledPowerBar(c, "SOC", num(s.socPct, 0, "%"), socX, barTop, barW, barBottom, 0f, ((s.socPct ?: 0.0) / 100.0).toFloat(), socColor(s.socPct, p), b.top + h * 0.08f, b.bottom, h * 0.07f, h * 0.075f, p)
 
-        val brakeW = barW * 2.2f
+        val brakeW = barW * 2.1f
         val brakeX = socX - gap - brakeW
         fill.color = brakeColor(s.brake, p)
         c.drawCircle(brakeX + brakeW / 2, barTop + h * 0.16f, h * 0.13f, fill)
         label(c, "BRAKE", brakeX + brakeW / 2, b.top + h * 0.08f, h * 0.07f, p.dim)
         drawBrakePips(c, brakeX, barBottom - h * 0.3f, brakeW, barBottom, s.brakeHistory, p)
+
+        val centerLeft = hvX + barW + gap * 0.6f
+        val centerRight = brakeX - gap * 0.6f
+        val maxCenterW = (centerRight - centerLeft).coerceAtLeast(120f)
+        drawEfficiencyHero(c, (centerLeft + centerRight) * 0.5f, b.top, h, maxCenterW, s, p)
+    }
+
+    private fun drawEfficiencyHero(c: Canvas, cx: Float, top: Float, h: Float, maxW: Float, s: HybridTelemetryState, p: Palette) {
+        val heroTitle = when {
+            s.evMode -> "EV"
+            s.iceThermalEffPct != null -> "%.0f%%".format(Locale.US, s.iceThermalEffPct)
+            else -> "--"
+        }
+        val heroColor = when {
+            s.evMode -> GREEN
+            s.iceThermalEffPct != null -> iceColor(s, p)
+            else -> p.dim
+        }
+        label(c, "THERMAL EFF", cx, top + h * 0.08f, minOf(h * 0.068f, maxW * 0.062f), p.dim)
+        label(c, heroTitle, cx, top + h * 0.40f, minOf(h * 0.34f, maxW * 0.32f), heroColor)
+
+        val avgSub = "AVG ${pct(s.tripIceThermalEffPct)} · SYS ${pct(s.tripHybridThermalEffPct)}"
+        label(c, avgSub, cx, top + h * 0.54f, minOf(h * 0.082f, maxW * 0.064f), p.text)
+
+        val energySize = minOf(h * 0.078f, maxW * 0.060f)
+        val halfOffset = maxW * 0.24f
+        label(c, "REGEN ${energy(s.regenBrakeWh)}", cx - halfOffset, top + h * 0.70f, energySize, GREEN)
+        label(c, "ENG→HV ${energy(s.engineChargeWh)}", cx + halfOffset, top + h * 0.70f, energySize, AQUA)
+
+        val gpsText = s.gpsSpeedKmh?.let { " · GPS %.0f".format(Locale.US, it) } ?: ""
+        val speedLine = "${s.speedKmh?.let { "%.0f km/h".format(Locale.US, it) } ?: "-- km/h"}$gpsText"
+        label(c, speedLine, cx, top + h * 0.85f, minOf(h * 0.078f, maxW * 0.062f), p.dim)
+
+        val engine = when {
+            s.evMode -> "EV"
+            (s.iceRpm ?: 0.0) > 50 -> "%.0f rpm".format(Locale.US, s.iceRpm)
+            else -> "ICE off"
+        }
+        val warmupTag = s.warmup?.let { " · ${it.label}" } ?: ""
+        val bottomColor = if (s.warmup != null && s.warmup!!.ordinal >= 4) GREEN else p.text
+        label(c, "$engine$warmupTag", cx, top + h, minOf(h * 0.09f, maxW * 0.070f), bottomColor)
     }
 
     private fun drawDriveCompact(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette) {
-        val topH = b.height * 0.53f
+        val topH = b.height * 0.54f
         val topBottom = b.top + topH
 
-        // Top-left/center speed + engine state, leaving the upper-right band for Brake Coach
-        val speedCx = b.left + b.width * 0.38f
-        drawSpeedCluster(c, speedCx, b.top, topH, s, p)
+        // Top-left efficiency + energy hero, leaving upper-right band for Brake Coach
+        val cx = b.left + b.width * 0.36f
+        val maxW = b.width * 0.66f
+        val heroTitle = when {
+            s.evMode -> "EV"
+            s.iceThermalEffPct != null -> "%.0f%%".format(Locale.US, s.iceThermalEffPct)
+            else -> "--"
+        }
+        val heroColor = when {
+            s.evMode -> GREEN
+            s.iceThermalEffPct != null -> iceColor(s, p)
+            else -> p.dim
+        }
+        label(c, heroTitle, cx, b.top + topH * 0.38f, minOf(topH * 0.38f, maxW * 0.34f), heroColor)
+        label(
+            c,
+            "AVG ${pct(s.tripIceThermalEffPct)} · SYS ${pct(s.tripHybridThermalEffPct)}",
+            cx,
+            b.top + topH * 0.57f,
+            minOf(topH * 0.105f, maxW * 0.072f),
+            p.text,
+        )
+        label(
+            c,
+            "R ${energy(s.regenBrakeWh)} · E ${energy(s.engineChargeWh)}",
+            cx,
+            b.top + topH * 0.76f,
+            minOf(topH * 0.098f, maxW * 0.068f),
+            AQUA,
+        )
+        val spd = s.speedKmh?.let { "%.0f km/h".format(Locale.US, it) } ?: "-- km/h"
+        val warm = s.warmup?.let { " · ${it.label}" } ?: ""
+        label(c, "$spd$warm", cx, b.top + topH * 0.94f, minOf(topH * 0.098f, maxW * 0.070f), p.dim)
 
         val brakeW = minOf(b.width * 0.28f, topH * 0.65f)
         val brakeLeft = b.right - brakeW
@@ -119,7 +188,7 @@ class TelemetryCanvasRenderer {
         drawBrakePips(c, brakeLeft, topBottom - topH * 0.28f, brakeW, topBottom - topH * 0.04f, s.brakeHistory, p)
 
         // Bottom band: 3 evenly spaced power / SOC bars
-        val botTop = topBottom + b.height * 0.04f
+        val botTop = topBottom + b.height * 0.03f
         val botH = b.bottom - botTop
         val barTop = botTop + botH * 0.16f
         val barBottom = b.bottom - botH * 0.17f
@@ -133,18 +202,6 @@ class TelemetryCanvasRenderer {
         labeledPowerBar(c, "ICE", num(s.iceKw, 0, "kW"), b.left + colW * 0.5f - barW * 0.5f, barTop, barW, barBottom, 0f, ((s.iceKw ?: 0.0) / ICE_MAX_KW).toFloat(), iceColor(s, p), titleY, b.bottom, titleSize, valSize, p)
         labeledPowerBar(c, "HV", num(s.hvKw, 0, "kW"), b.left + colW * 1.5f - barW * 0.5f, barTop, barW, barBottom, 0.5f, 0.5f + hv / 2, hvColor(hv), titleY, b.bottom, titleSize, valSize, p)
         labeledPowerBar(c, "SOC", num(s.socPct, 0, "%"), b.left + colW * 2.5f - barW * 0.5f, barTop, barW, barBottom, 0f, ((s.socPct ?: 0.0) / 100.0).toFloat(), socColor(s.socPct, p), titleY, b.bottom, titleSize, valSize, p)
-    }
-
-    private fun drawSpeedCluster(c: Canvas, cx: Float, top: Float, h: Float, s: HybridTelemetryState, p: Palette) {
-        label(c, s.speedKmh?.let { "%.0f".format(Locale.US, it) } ?: "--", cx, top + h * 0.52f, h * 0.46f, p.text)
-        label(c, "km/h", cx, top + h * 0.64f, h * 0.08f, p.dim)
-        val engine = when {
-            s.evMode -> "EV"
-            (s.iceRpm ?: 0.0) > 50 -> "%.0f rpm".format(Locale.US, s.iceRpm)
-            else -> "ICE off"
-        }
-        label(c, engine, cx, top + h * 0.82f, h * 0.11f, if (s.evMode) GREEN else p.text)
-        s.warmup?.let { label(c, it.label, cx, top + h, h * 0.1f, if (it.ordinal >= 4) GREEN else YELLOW) }
     }
 
     private fun drawThermalWide(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette) {
@@ -200,12 +257,14 @@ class TelemetryCanvasRenderer {
                 "HV " + num(s.temps.hvMaxC, 0, "°C"),
             )
         } else {
+            val tail = s.speedDeltaKmh?.let { "GPS Δ%+.0f".format(Locale.US, it) }
+                ?: "%.0f req/s".format(Locale.US, s.requestsPerSecond)
             listOf(
                 "NOW " + num(s.instantL100, 1, ""),
                 "AVG " + num(s.avgL100, 1, "L/100"),
                 "COOL " + num(s.temps.coolantC, 0, "°C"),
                 "HV " + num(s.temps.hvMaxC, 0, "°C"),
-                "%.0f req/s".format(Locale.US, s.requestsPerSecond),
+                tail,
             )
         }
         val linkReserve = b.height * 0.85f
@@ -314,6 +373,12 @@ class TelemetryCanvasRenderer {
         }
         return "$base$cur$state"
     }
+
+    private fun pct(value: Double?): String =
+        if (value == null) "--" else "%.0f%%".format(Locale.US, value)
+
+    private fun energy(wh: Double): String =
+        if (wh >= 1000.0) "%.2fkWh".format(Locale.US, wh / 1000.0) else "%.0fWh".format(Locale.US, wh)
 
     private fun num(value: Double?, decimals: Int, unit: String): String =
         if (value == null) "--" else "%.${decimals}f".format(Locale.US, value) + if (unit.isEmpty()) "" else " $unit"

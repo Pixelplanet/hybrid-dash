@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
 /**
- * Records live telemetry samples (1 Hz) and completed brake events into [TripDatabase].
+ * Records live telemetry samples (1 Hz), GPS coordinates, energy totals, and brake events into [TripDatabase].
  * Brief reconnects (`LinkState.ERROR`) keep the current trip open until stopped or disconnected.
  */
 class TripRecorder(private val db: TripDatabase) {
@@ -25,6 +25,10 @@ class TripRecorder(private val db: TripDatabase) {
     private var distanceKm = 0.0
     private var fuelL = 0.0
     private var avgL100: Double? = null
+    private var regenBrakeWh = 0.0
+    private var engineChargeWh = 0.0
+    private var avgIceEffPct: Double? = null
+    private var avgHybridEffPct: Double? = null
 
     suspend fun observe(states: Flow<HybridTelemetryState>) = withContext(Dispatchers.IO) {
         try {
@@ -52,6 +56,10 @@ class TripRecorder(private val db: TripDatabase) {
                     distanceKm = 0.0
                     fuelL = 0.0
                     avgL100 = null
+                    regenBrakeWh = 0.0
+                    engineChargeWh = 0.0
+                    avgIceEffPct = null
+                    avgHybridEffPct = null
                 }
 
                 val tripId = activeTripId ?: return
@@ -61,6 +69,10 @@ class TripRecorder(private val db: TripDatabase) {
                 distanceKm = state.tripKm
                 fuelL = state.tripFuelL
                 avgL100 = state.avgL100
+                regenBrakeWh = state.regenBrakeWh
+                engineChargeWh = state.engineChargeWh
+                avgIceEffPct = state.tripIceThermalEffPct
+                avgHybridEffPct = state.tripHybridThermalEffPct
 
                 val newEvents = diffNewBrakeEvents(prevBrakeHistory, state.brakeHistory)
                 for (event in newEvents) {
@@ -96,6 +108,14 @@ class TripRecorder(private val db: TripDatabase) {
                             auxV = state.auxVolts,
                             auxA = state.auxCurrentA,
                             brake = state.brake.name,
+                            gpsLat = state.gpsLat,
+                            gpsLon = state.gpsLon,
+                            gpsAltM = state.gpsAltM,
+                            gpsSpeedKmh = state.gpsSpeedKmh,
+                            iceEffPct = state.iceThermalEffPct,
+                            hybridEffPct = state.hybridThermalEffPct,
+                            regenBrakeWh = state.regenBrakeWh,
+                            engineChargeWh = state.engineChargeWh,
                         ),
                     )
                     db.updateTripTotals(
@@ -108,6 +128,10 @@ class TripRecorder(private val db: TripDatabase) {
                         maxIceKw = maxIceKw,
                         brakeEvents = brakeCount,
                         avgRegenShare = if (brakeCount > 0) regenShareSum / brakeCount else null,
+                        regenBrakeWh = regenBrakeWh,
+                        engineChargeWh = engineChargeWh,
+                        avgIceEffPct = avgIceEffPct,
+                        avgHybridEffPct = avgHybridEffPct,
                     )
                 }
             }
@@ -131,6 +155,10 @@ class TripRecorder(private val db: TripDatabase) {
             maxIceKw = maxIceKw,
             brakeEvents = brakeCount,
             avgRegenShare = if (brakeCount > 0) regenShareSum / brakeCount else null,
+            regenBrakeWh = regenBrakeWh,
+            engineChargeWh = engineChargeWh,
+            avgIceEffPct = avgIceEffPct,
+            avgHybridEffPct = avgHybridEffPct,
         )
     }
 

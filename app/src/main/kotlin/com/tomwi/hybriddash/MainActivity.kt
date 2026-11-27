@@ -61,15 +61,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.data.TripSample
 import com.tomwi.hybriddash.data.TripSummary
 import com.tomwi.hybriddash.obd.BondedDevice
 import com.tomwi.hybriddash.obd.DataSource
 import com.tomwi.hybriddash.obd.ObdConfig
 import com.tomwi.hybriddash.obd.bondedBluetoothDevices
 import com.tomwi.hybriddash.obd.hasBluetoothConnectPermission
+import com.tomwi.hybriddash.obd.hasLocationPermission
 import com.tomwi.hybriddash.obd.hasPostNotificationsPermission
 import com.tomwi.hybriddash.render.DashView
 import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
+import com.tomwi.hybriddash.ui.TripInspectorDialog
+import com.tomwi.hybriddash.ui.formatEnergyText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,18 +116,19 @@ class MainActivity : ComponentActivity() {
 
                 val btGranted = remember(permVersion) { hasBluetoothConnectPermission(this@MainActivity) }
                 val notifGranted = remember(permVersion) { hasPostNotificationsPermission(this@MainActivity) }
+                val locGranted = remember(permVersion) { hasLocationPermission(this@MainActivity) }
                 val bonded = remember(permVersion, showPicker) { bondedBluetoothDevices(this@MainActivity) }
 
                 val permissionLauncher = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestMultiplePermissions(),
                 ) {
                     permVersion++
-                    if (hasBluetoothConnectPermission(this@MainActivity) && config.source == DataSource.ADAPTER) {
+                    if (config.source == DataSource.ADAPTER && hasBluetoothConnectPermission(this@MainActivity)) {
                         app.restartSession()
                     }
                 }
 
-                fun requestNeededPermissions() {
+                fun requestNeededPermissions(includeLocation: Boolean = true) {
                     val req = buildList {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !hasBluetoothConnectPermission(this@MainActivity)) {
                             add(Manifest.permission.BLUETOOTH_CONNECT)
@@ -131,6 +136,10 @@ class MainActivity : ComponentActivity() {
                         }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasPostNotificationsPermission(this@MainActivity)) {
                             add(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        if (includeLocation && !hasLocationPermission(this@MainActivity)) {
+                            add(Manifest.permission.ACCESS_FINE_LOCATION)
+                            add(Manifest.permission.ACCESS_COARSE_LOCATION)
                         }
                     }
                     if (req.isNotEmpty()) permissionLauncher.launch(req.toTypedArray())
@@ -169,6 +178,7 @@ class MainActivity : ComponentActivity() {
                                 config = config,
                                 btGranted = btGranted,
                                 notifGranted = notifGranted,
+                                locGranted = locGranted,
                                 onSelectSource = { src ->
                                     app.settings.setSource(src)
                                     if (src == DataSource.ADAPTER) {
@@ -186,7 +196,8 @@ class MainActivity : ComponentActivity() {
                                 onSelectAdapter = {
                                     if (!btGranted) requestNeededPermissions() else showPicker = true
                                 },
-                                onRequestNotif = ::requestNeededPermissions,
+                                onRequestNotif = { requestNeededPermissions() },
+                                onRequestLocation = { requestNeededPermissions(includeLocation = true) },
                                 onReconnect = { app.restartSession() },
                                 onStop = { app.stopSession() },
                             )
@@ -270,33 +281,33 @@ private fun DashboardTab(
                 color = Color(0xFF8A97A3),
             )
             MetricRow(
-                "Speed" to fmt(state.speedKmh, 0, "km/h"),
-                "Warm-up" to (state.warmup?.label ?: "--"),
-                "EV Mode" to if (state.evMode) "EV" else "ICE / Idle",
+                "ICE η (Now/Avg)" to "${pctStr(state.iceThermalEffPct)} / ${pctStr(state.tripIceThermalEffPct)}",
+                "Hybrid η (Now/Avg)" to "${pctStr(state.hybridThermalEffPct)} / ${pctStr(state.tripHybridThermalEffPct)}",
+                "BSFC" to fmt(state.bsfcGkWh, 0, "g/kWh"),
+            )
+            MetricRow(
+                "Brake Regen" to formatEnergyText(state.regenBrakeWh),
+                "Engine Charge" to formatEnergyText(state.engineChargeWh),
+                "HV / SOC" to "${fmt(state.hvKw, 1, "kW")} · ${fmt(state.socPct, 0, "%")}",
+            )
+            MetricRow(
+                "OBD Speed" to fmt(state.speedKmh, 0, "km/h"),
+                "GPS Speed" to fmt(state.gpsSpeedKmh, 1, "km/h"),
+                "Speed Δ" to (state.speedDeltaKmh?.let { "%+.1f km/h".format(Locale.US, it) } ?: "--"),
             )
             MetricRow(
                 "ICE Power" to fmt(state.iceKw, 1, "kW"),
-                "BSFC" to fmt(state.bsfcGkWh, 0, "g/kWh"),
-                "Fuel" to fmt(state.instantL100, 1, "L/100"),
+                "Mode / Warm-up" to "${if (state.evMode) "EV" else "ICE"} · ${state.warmup?.label ?: "--"}",
+                "Fuel (Now/Avg)" to "${fmt(state.instantL100, 1, "")} / ${fmt(state.avgL100, 1, "")}",
             )
             MetricRow(
-                "HV Power" to fmt(state.hvKw, 1, "kW"),
-                "SOC" to fmt(state.socPct, 1, "%"),
-                "MG2" to fmt(state.mg2Rpm, 0, "rpm"),
-            )
-            MetricRow(
-                "12 V Bus" to fmt(state.auxVolts, 2, "V"),
-                "12 V Batt" to fmt(state.auxCurrentA, 1, "A"),
+                "12 V Bus / Batt" to "${fmt(state.auxVolts, 2, "V")} · ${fmt(state.auxCurrentA, 1, "A")}",
                 "DC-DC" to when (state.dcdcActive) {
                     true -> "ON"
                     false -> "OFF"
                     null -> "--"
                 },
-            )
-            MetricRow(
-                "Brake" to state.brake.name,
-                "Trip" to fmt(state.tripKm, 2, "km"),
-                "Avg" to fmt(state.avgL100, 1, "L/100"),
+                "Trip / Brake" to "${fmt(state.tripKm, 2, "km")} · ${state.brake.name}",
             )
         }
     }
@@ -344,11 +355,13 @@ private fun ThermalTab(state: HybridTelemetryState) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripsTab(app: HybridApp, context: Context) {
     val scope = rememberCoroutineScope()
     var trips by remember { mutableStateOf<List<TripSummary>>(emptyList()) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var inspectedTrip by remember { mutableStateOf<Pair<TripSummary, List<TripSample>>?>(null) }
 
     suspend fun reload() {
         trips = withContext(Dispatchers.IO) { app.tripDatabase.listTrips() }
@@ -389,8 +402,22 @@ private fun TripsTab(app: HybridApp, context: Context) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFB0BEC5),
                             )
+                            Text(
+                                "Regen ${formatEnergyText(trip.regenBrakeWh)} · ICE→HV ${formatEnergyText(trip.engineChargeWh)} · " +
+                                    "ICE η ${pctStr(trip.avgIceEffPct)} · Hybrid η ${pctStr(trip.avgHybridEffPct)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF8A97A3),
+                            )
                             Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            val samples = withContext(Dispatchers.IO) { app.tripDatabase.getSamples(trip.id) }
+                                            inspectedTrip = trip to samples
+                                        }
+                                    },
+                                ) { Text("Map") }
                                 OutlinedButton(
                                     onClick = {
                                         scope.launch {
@@ -424,6 +451,14 @@ private fun TripsTab(app: HybridApp, context: Context) {
             }
         }
     }
+
+    inspectedTrip?.let { (trip, samples) ->
+        TripInspectorDialog(
+            trip = trip,
+            samples = samples,
+            onDismiss = { inspectedTrip = null },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -433,9 +468,11 @@ private fun AdapterTab(
     config: ObdConfig,
     btGranted: Boolean,
     notifGranted: Boolean,
+    locGranted: Boolean,
     onSelectSource: (DataSource) -> Unit,
     onSelectAdapter: () -> Unit,
     onRequestNotif: () -> Unit,
+    onRequestLocation: () -> Unit,
     onReconnect: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -469,6 +506,12 @@ private fun AdapterTab(
                     ?: config.deviceAddress
                     ?: "No adapter selected"
                 Text("Paired Adapter: $adapterLabel", color = Color(0xFFB0BEC5))
+                val gpsStatus = when {
+                    config.source != DataSource.ADAPTER -> "Synthetic route (offline)"
+                    locGranted -> "Enabled (live GPS)"
+                    else -> "Permission needed for live car GPS"
+                }
+                Text("GPS Logging: $gpsStatus", color = Color(0xFFB0BEC5))
             }
         }
 
@@ -479,6 +522,9 @@ private fun AdapterTab(
         ) {
             Button(onClick = onSelectAdapter) {
                 Text(if (btGranted) "Select Adapter" else "Grant Bluetooth Permission")
+            }
+            if (!locGranted) {
+                OutlinedButton(onClick = onRequestLocation) { Text("Grant Location (GPS)") }
             }
             OutlinedButton(onClick = onReconnect) { Text("Reconnect") }
             OutlinedButton(onClick = onStop) { Text("Stop") }
@@ -562,3 +608,6 @@ private fun shareExport(context: Context, file: File, mimeType: String) {
 
 private fun fmt(value: Double?, decimals: Int, unit: String): String =
     if (value == null) "--" else "%.${decimals}f".format(Locale.US, value) + if (unit.isEmpty()) "" else " $unit"
+
+private fun pctStr(value: Double?): String =
+    if (value == null) "--" else "%.1f%%".format(Locale.US, value)

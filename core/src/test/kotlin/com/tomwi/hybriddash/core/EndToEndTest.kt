@@ -106,7 +106,7 @@ class EndToEndTest {
             override suspend fun close() = delegate.close()
         }
         val repository = TelemetryRepository()
-        val session = TelemetrySession(flaky, profile, repository) { testScheduler.currentTime }
+        val session = TelemetrySession(flaky, profile, repository, clockMs = { testScheduler.currentTime })
         val states = mutableListOf<HybridTelemetryState>()
         val collector = backgroundScope.launch { repository.state.toList(states) }
         val job = backgroundScope.launch { session.run() }
@@ -136,6 +136,10 @@ class EndToEndTest {
         assertTrue("Expected friction braking", live.any { it.brake == BrakeState.FRICTION })
         val last = live.last()
         assertTrue("Expected completed brake events", last.brakeHistory.isNotEmpty())
+        assertTrue("Expected regenerative braking energy > 0", last.regenBrakeWh > 0.0)
+        assertTrue("Expected engine charging energy > 0", last.engineChargeWh > 0.0)
+        assertTrue("Expected trip ICE thermal efficiency in 20..45%", (last.tripIceThermalEffPct ?: 0.0) in 20.0..45.0)
+        assertTrue("Expected trip hybrid thermal efficiency in 20..50%", (last.tripHybridThermalEffPct ?: 0.0) in 20.0..50.0)
         assertTrue("Expected HV pack max temp", (last.temps.hvMaxC ?: 0.0) in 10.0..25.0)
         assertTrue("Expected HV pack min temp", (last.temps.hvMinC ?: 0.0) in 10.0..25.0)
         assertTrue("Expected 14V bus", (last.auxVolts ?: 0.0) in 14.0..14.6)
