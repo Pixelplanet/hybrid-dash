@@ -1,259 +1,102 @@
-# HybridDash: handoff for the next agent
+# HybridDash: Agent Handoff
 
-Read this first, then `docs/PLAN.md` (findings, architecture, calibration table) and `AGENTS.md`
-(commands and rules). The original research is `C:\Users\tomwi\Downloads\corolla-hybrid-aa-research-handoff.md`;
-where it disagrees with this file or `docs/PLAN.md`, these files win, because its PID table was
-checked against OBDb and found to be unverified for this car.
+**Read first:** this file, then [`docs/PLAN.md`](PLAN.md), [`docs/RELEASE.md`](RELEASE.md), [`docs/LAPTOP_PROBE.md`](LAPTOP_PROBE.md), and [`AGENTS.md`](../AGENTS.md).
 
-## Fixed facts (decided by the owner on 2026-11-26)
+## 1. Current Repository & Environment State
 
-| Topic | Decision |
+- **Repository:** `https://github.com/Pixelplanet/hybrid-dash` on branch `main` (local workspace `c:\Projects\Hybrid-dash`).
+- **Status as of 2026-11-27:** Phases 1–4 and Phase 5 packaging/signing scaffolding are implemented, tested, and pushed (`ccaed08` before this doc update).
+- **Verified passing before push (`ccaed08`):**
+  - `python -m unittest discover -s tools -p "test_*.py" -v`: **20/20 passed**.
+  - `.\gradlew.bat :core:test :app:testPersonalDebugUnitTest :app:testPublicDebugUnitTest :app:assemblePersonalDebug :app:assemblePublicDebug --no-daemon`: **BUILD SUCCESSFUL**.
+  - Phase 5 release tasks (`:app:bundlePersonalRelease`, `:app:assemblePersonalRelease`, `:app:assemblePublicRelease`, Lint Vital) verified earlier (`e2f27f7`).
+  - Live `Medium_Phone_API_36.1` emulator verified all 4 phone tabs (`Dash`, `Thermal`, `Trips`, `Adapter`), dark-mode contrast, `Wide 16:9` / `Split 1:1` Auto canvas preview, SQLite trip persistence, and live `MY2022 Drive Replay`.
+- **Windows Toolchain Notes:**
+  - OS is Windows 11 with **PowerShell 5.1** (`&&` is unsupported; chain commands with `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`).
+  - **JDK 17** is at `C:\Program Files\Java\jdk-17` — always set `$env:JAVA_HOME='C:\Program Files\Java\jdk-17'` before running Gradle. Avoid invoking bare `java` on PATH (`javapath\java.EXE` can hang).
+  - **Android SDK** is at `C:\Users\Tom\AppData\Local\Android\Sdk` (AGP 8.13.0, Kotlin 2.2.20, Gradle 8.14.3, `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`, `androidx.car.app` 1.7.0). `adb` and `emulator` are not on PATH.
+  - **Emulator launch tip:** `Medium_Phone_API_36.1` with default skin opens taller than laptop DPI bounds; launch with `-no-skin` (`"$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_36.1 -no-skin`) or press `Win + Left` after launching.
+  - **Missing SDK extra:** Google's Desktop Head Unit (`extras;google;auto`) is **not** installed yet; install via Android Studio SDK Manager -> *Android Auto Desktop Head Unit Emulator*.
+
+## 2. Owner & Target Vehicle Context
+
+| Topic | Decision / Measured Fact |
 | --- | --- |
-| Car | 2022 Toyota Corolla Hybrid 2.0L, E210, M20A-FXS, **NiMH** HV pack (Li-ion arrived a model year later) |
-| Adapter | **OBDLink LX**: STN-based, Bluetooth Classic SPP only, no BLE. Pairing requires pressing the button on the adapter |
-| Application id | `com.tomwi.hybriddash` is a placeholder. The app also needs a proper name later. Both must be final **before the first Play upload**, because the package name is permanent after that |
-| Distribution | Google Play Internal App Sharing / internal test track. The owner is creating the developer account |
-| Scope | Personal use. The app stays read-only on the vehicle bus |
+| Vehicle | **2022 Toyota Corolla Hybrid 2.0L**, E210, **M20A-FXS**, **NiMH** HV pack, VIN `SB1Z53BE00E096108` |
+| Adapter | **OBDLink LX** (`STN1155 V5.6.15`), Bluetooth Classic SPP only (no BLE) |
+| Application ID / Name | `com.tomwi.hybriddash` / `HybridDash` are placeholders; **must be finalized before the first Google Play upload** |
+| Distribution | Personal use via **Google Play Internal App Sharing** (side-steps public Play Store `NAVIGATION` template review while allowing stock Android Auto to load the app) |
+| Default Data Source | `ObdSettings` defaults to `DataSource.SIMULATOR` on fresh install; user can switch to `MY2022 Drive Replay` or `OBD Adapter` on the `Adapter` tab |
 
-Consequences:
-- Only `BluetoothClassicTransport` is needed. Do not build BLE.
-- The pack is NiMH, so the OBDb cell-voltage formula for `747 22 182E` (`raw * 5 / 65535`, 96
-  entries) probably does not describe this pack. Treat block count and scaling as unknown until
-  the probe returns raw bytes. Detect the count from the response length.
-- The simulator's 216 V / 6.5 Ah pack is an assumption, not a measured value.
+## 3. Verified Real-Car Protocol & Calibration Findings (2026-11-26)
 
-## State of the repository
+Full laptop captures live in `reference/captures/` (`probe-profile-20261126-183831.json`, `probe-all-20261126-184241.json`, `probe-dcdc-*`, `log-20261126-185446.csv`, `log-20261126-191131.csv` + `.raw.jsonl`):
 
-Location `C:\Projects\Hybrid App`. `git init` was run on branch `main`; **nothing is committed**.
-Ask the owner before committing, then make an initial commit.
+- **Mode 01 addressing:** Physical `7E0`/`7E2` return `NO DATA` on this car. Functional header **`7DF`** answers all **13** baseline Mode 01 PIDs (`7E8`, `7EA`, `7EE`). `ElmClient` clears `ATCRA` when targeting `7DF`.
+- **HV current sign (`7DF 019A` & `7D2 221F9A`):** Confirmed **`+` = discharge** (up to `+115.2 A`), **`-` = regen/charge** (down to `-100.8 A`). Both commands agree within `~0.02 V` / `~0.4 A`.
+- **Enhanced PIDs (`28/35` profile PIDs + `120` sibling PIDs answered):**
+  - **Brake Coach:** `7B0 2107` returned NRC `0x12` (dropped). Replaced by `7B0 21A3` (`SLA`/`SLR`/`SSC`/`SCC` brake solenoid currents in mA) + `7B0 2158` (`REGEN_COOPERATION`) + `7B0 211F` (`STOP_LIGHT`). Friction blending raises `SLA` (`45–67 mA`) and `SLR` (`127 mA`) vs. pure regen (`SLA = 0`, `SLR = 35–36 mA`).
+  - **HV battery temps:** `747` ECU is absent (`NO DATA`). `7D2 221814` returns 3 HV pack thermistors (6 bytes, 3x 16-bit BE). OBDb listed Fahrenheit and 8-bit sensor 2; `tools/build_profile.py` converts all 3 to Celsius (`1.9–19.0 °C` observed in captures).
+  - **12 V / DC-DC:** MY2025 DC-DC PIDs (`7D2 22111C..111F`) returned NRC `0x31`. DC-DC state uses `7D2 221076` (`READY_STATE`), `7DF 0142` (`14.21–14.40 V` READY vs `10.36 V` IG-ON), and `7D2 2215F7` (`+1.7–1.8 A` charging READY vs `-56.25 A` IG-ON).
+  - **Peak output & BSFC:** Drive #2 reached **`128.61 kW` ICE at `6000 RPM`**, **`143.27 kW` combined (`ICE + HV`)**, `MG2` up to `13,024 RPM`, steady cruise BSFC `p50 = 223.9–226.9 g/kWh` (`225 / 235 / 245 g/kWh` color bands).
+  - **Sustained poll rate:** OBDLink LX sustained **`13.4–14.3 req/s`** with `0` reconnects and `0` dropped PIDs across `1,316` drive cycles.
 
-Verified working on 2026-11-26:
-- `./gradlew :core:test :app:testPersonalDebugUnitTest :app:assemblePersonalDebug :app:assemblePublicDebug` passes.
-- The personal debug APK runs on the `Medium_Phone_API_36.1` emulator and shows the Drive and
-  Thermal views fed by the simulator at about 25 requests per second.
+## 4. Codebase Map
 
-Not verified:
-- The Android Auto screen has never run on the Desktop Head Unit (DHU). The DHU is not installed
-  (`extras;google;auto` is missing, and so is `cmdline-tools`, so install both through Android
-  Studio's SDK Manager).
-- Nothing has been tested with the real adapter or the car.
+### `:core` (`core/src/main/kotlin/com/tomwi/hybriddash/core/` — Pure Kotlin/JVM, zero Android imports)
+- `obd/signals/`: `VehicleProfile.kt` (`SignalRole`, `PollTier`, `Confidence`, JSON loader), `SignalCodec.kt` (OBDb v3 bit codec).
+- `obd/protocol/`: `ElmClient.kt` (`ObdSafety` read-only whitelist, `ATZ`/`STI`/`ATSP6->ATSP0` init, `ATST0A`, `ATRV`, `7DF` `ATCRA` clear, explicit ISO-TP flow-control rescue), `ElmResponseParser.kt` (ISO-TP multi-frame reassembly).
+- `obd/polling/`: `PollingScheduler.kt` (FAST/MEDIUM/SLOW/ON_DEMAND tiers, Mode 01 & UDS batching, 3-miss auto-disable).
+- `obd/sim/`:
+  - `DriveSimulator.kt` & `MockElmAdapter.kt`: synthetic city/highway drive covering every `SignalRole`.
+  - `ReplayElmAdapter.kt`: replays real captured MY2022 drive frames from `core/src/main/resources/replays/corolla_2022_drive.jsonl` (`535` frames, `855.0 s`, `33/33` commands).
+  - `SyntheticGpsTrack.kt`: offline GPS track generator synchronized to OBD speed (computes lat/lon/alt + `obdSpeed / 1.035` GPS speed for testing maps/speed delta offline).
+- `domain/`:
+  - `model/HybridTelemetryState.kt`: `HybridTelemetryState`, `GpsFix`, `Temperatures`, `WarmupStage`, `BrakeState`, `BsfcBand`, `BrakeEvent`.
+  - `calculator/Calculators.kt`: `PowerCalculator`, `BsfcCalculator`, `FuelCalculator`, `EfficiencyCalculator` (`43.0 kJ/g` EN228 gasoline LHV -> instant ICE thermal efficiency & instant hybrid efficiency).
+  - `calculator/BrakeCoachAnalyzer.kt`, `WarmupStageDetector.kt`.
+  - `TelemetryAssembler.kt`: signal assembly + energy integrals (`regenBrakeWh` during braking/coasting vs `engineChargeWh` during stationary/throttle charging + `hvDischargeWh`), trip-average ICE thermal efficiency (`tripIceThermalEffPct`), trip-average Hybrid System thermal efficiency (`tripHybridThermalEffPct` crediting net stored recovery), and OBD-vs-GPS `speedDeltaKmh`.
+  - `TelemetrySession.kt`: connection/reconnect loop taking an optional `gpsProvider: (Double?, Long) -> GpsFix?`.
+  - `repository/TelemetryRepository.kt`: thread-safe `StateFlow<HybridTelemetryState>` holder.
 
-Toolchain: Android Studio 2025.2.2, AGP 8.13.0, Kotlin 2.2.20, Gradle 8.14.3, JDK 17, compileSdk 36,
-targetSdk 35, minSdk 26, `androidx.car.app` 1.7.0. `adb` and `emulator` are not on PATH; see `AGENTS.md`.
+### `:app` (`app/src/`)
+- `main/kotlin/com/tomwi/hybriddash/HybridApp.kt`: holds `TelemetryRepository`, `ObdSettings`, `TripDatabase`; `ensureSessionRunning()`, `restartSession()`, `stopSession()`.
+- `main/kotlin/com/tomwi/hybriddash/obd/`:
+  - `BluetoothClassicTransport.kt` (SPP RFCOMM on `Dispatchers.IO`).
+  - `GpsTracker.kt` (`LocationManager` wrapper keeping <= 10 s fixes).
+  - `ObdForegroundService.kt` (`connectedDevice|location` foreground service running `TelemetrySession`, `GpsTracker` / `SyntheticGpsTrack`, and `TripRecorder`; only activates foreground flags for permissions actually granted).
+  - `ObdSettings.kt` (`DataSource.REPLAY|SIMULATOR|ADAPTER`, bonded adapter picker state, runtime permission helpers).
+- `main/kotlin/com/tomwi/hybriddash/data/`:
+  - `TripDatabase.kt`: SQLite WAL DB (`DB_VERSION = 2`, v1->v2 `ALTER TABLE` migration) storing `trips`, 1 Hz `samples` (with GPS coords/altitude/GPS speed, ICE/Hybrid efficiencies, `regen_brake_wh`, `engine_charge_wh`), and `brake_events`, plus CSV and JSON `FileProvider` export (`main/res/xml/file_paths.xml`).
+  - `TripRecorder.kt`: logs 1 Hz samples + brake events, keeping trips open across brief `LinkState.ERROR` reconnects.
+- `main/kotlin/com/tomwi/hybriddash/render/TelemetryCanvasRenderer.kt`: shared Canvas renderer for Auto and Phone preview with `LayoutMode.WIDE` and `LayoutMode.COMPACT` (split-screen/narrow). Efficiency-first Drive center stack (hero ICE efficiency % / EV, `AVG % · SYS %`, `REGEN Wh` vs `ENG->HV Wh`, compact OBD/GPS speed + RPM/warmup) alongside `ICE`/`HV`/`SOC` bars and Brake Coach.
+- `main/kotlin/com/tomwi/hybriddash/ui/TripInspectorDialog.kt`: full-screen interactive GPS route map (`Speed`, `Power / EV`, `ICE η %`, `Brake` coloring; tap/drag on route + timeline `Slider` scrubber + full per-sample telemetry cards).
+- `main/kotlin/com/tomwi/hybriddash/MainActivity.kt`: 4-tab Material 3 dark UI (`Dash`, `Thermal`, `Trips` + `Map`/`CSV`/`JSON`/`Delete`, `Adapter` + source chips & permissions).
+- `personal/kotlin/com/tomwi/hybriddash/auto/HybridCarAppService.kt`: Android Auto `CarAppService` (`NAVIGATION` category, `NavigationTemplate` with `"Thermal"`/`"Drive"` + `"Reconnect"` text actions, collects `repository.state`, handles `onStableAreaChanged`, `onVisibleAreaChanged`, `onCarConfigurationChanged`). `public` flavor excludes this folder completely.
 
-Shell note: in this environment long heredocs passed to the shell were silently truncated at
-roughly 8 KB. Write large files in pieces or with a file-writing tool, and check the tail afterwards.
+### `tools/`
+- `build_profile.py`: generates `core/src/main/resources/profiles/corolla_2022_20l.json` from `reference/obdb/*.json`. **Edit this script, never the JSON.**
+- `build_replay.py`: converts captured car logs into `core/src/main/resources/replays/corolla_2022_drive.jsonl`.
+- `probe_car.py`, `analyze_captures.py`, `test_probe_car.py`: Windows serial laptop OBD probe/logger + analyzer + 20 unit tests.
 
-### Code map
+## 5. Open Items & Likely Next Tasks
 
-`core/src/main/kotlin/com/tomwi/hybriddash/core/`
-- `obd/signals/VehicleProfile.kt`: profile model, `SignalRole`, `PollTier`, `Confidence`, loader.
-- `obd/signals/SignalCodec.kt`: OBDb v3 bit decode and encode.
-- `obd/protocol/ElmResponseParser.kt`: adapter text to ISO-TP payloads per CAN id.
-- `obd/protocol/ElmClient.kt`: init sequence, header switching, `ObdSafety` whitelist, `ObdResult`.
-- `obd/transport/ObdTransport.kt`: `connect`, `exchange(command, timeoutMs)`, `close`.
-- `obd/polling/PollingScheduler.kt`: tiers, per-ECU batching, auto-disable after 3 failures.
-- `obd/sim/DriveSimulator.kt`, `MockElmAdapter.kt`: simulated car behind an ELM text interface.
-- `domain/TelemetryAssembler.kt`, `TelemetrySession.kt`, `domain/calculator/*`, `domain/model/*`,
-  `domain/repository/TelemetryRepository.kt`.
+1. **Owner-driven feature & UI iteration:**
+   - Further dashboard layout tweaks, Trip Map enhancements (e.g., pinch-zoom/pan, offline tile background or elevation/efficiency chart next to the map), or setting `MY2022 Drive Replay` / `OBD Adapter` preferences once tested in-car.
+2. **TPMS tire pressures (open investigation):**
+   - Owner's **Tire Assistant** app reads live tire pressures over the exact same OBDLink LX on this car, while OBDb `750` (`ATCEA2A`) commands (`221005`, `221004`, `222021`, `2130`, `2116`, `2115`) and non-`ATCEA` variants returned `NO DATA` even with `ATST64` and open `ATCRA`. Still needs CAN header / framing / formula identification.
+3. **Cold-start warm-up (< 40 °C):**
+   - Both real captures started at `50–57 °C` coolant; capture a true cold start to tune S1a/S1b/S2 transition thresholds in `WarmupStageDetector.kt`.
+4. **Desktop Head Unit (DHU) check:**
+   - Install `extras;google;auto` + `cmdline-tools` in Android Studio SDK Manager, then verify the live Android Auto screen on DHU (see `docs/RELEASE.md`).
+5. **Release signing & Play Internal App Sharing:**
+   - Confirm final `applicationId` and `app_name` with the owner, generate `release.jks` + `keystore.properties` (from `keystore.properties.example`), build `:app:bundlePersonalRelease`, and upload to Internal App Sharing (`docs/RELEASE.md`).
+6. **Minor cleanup:**
+   - Suppress `@Deprecated` override warning on `onStatusChanged` in `GpsTracker.kt` (`@Suppress("OVERRIDE_DEPRECATION")`).
 
-`app/src/main/kotlin/com/tomwi/hybriddash/`
-- `HybridApp.kt`: holds the repository and starts the session (currently always the simulator).
-- `MainActivity.kt`: phone preview of the car canvas.
-- `render/TelemetryCanvasRenderer.kt`: the shared dashboard drawing code.
+## 6. Rules That Must Not Be Broken
 
-`app/src/personal/`: `auto/HybridCarAppService.kt` (service, session, screen, surface callback),
-manifest additions, `automotive_app_desc.xml`.
-
-Profile: `core/src/main/resources/profiles/corolla_2022_20l.json`, generated by
-`tools/build_profile.py` from `reference/obdb/*.json`. Change the `SPEC` table in the script and
-regenerate; never hand-edit the JSON.
-
-## Phase 2: real adapter and car probe (do this next)
-
-Order matters: the probe is the gate for every Toyota-specific signal. **Start with the laptop probe described in "Phase 2.0" at the end of this file**; it replaces most of 2.4 and needs no app work.
-
-### 2.1 Bluetooth transport
-- Add `app/.../obd/BluetoothClassicTransport.kt` implementing `ObdTransport`.
-  - RFCOMM with SPP UUID `00001101-0000-1000-8000-00805F9B34FB` on a bonded device.
-  - `exchange`: write `command + "\r"`, read until `>` or timeout, return the text. On timeout
-    throw `IOException` so `TelemetrySession` reconnects with backoff.
-  - Do all I/O on `Dispatchers.IO`; make reads cancellable by closing the socket.
-- Manifest permissions: `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (with `neverForLocation`),
-  `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, plus legacy
-  `BLUETOOTH` / `BLUETOOTH_ADMIN` with `maxSdkVersion="30"`.
-- A device picker listing bonded devices (the LX appears as "OBDLink LX"). Store the chosen MAC
-  address in DataStore or SharedPreferences.
-- Acceptance: with the adapter powered from the car, the app connects, `ElmClient.initialize()`
-  returns an `AdapterInfo` whose `stnId` starts with `STN`, and pulling the adapter out leads to
-  `LinkState.ERROR` followed by an automatic reconnect.
-
-### 2.2 Foreground service
-- `ObdForegroundService` with `foregroundServiceType="connectedDevice"` owns the
-  `TelemetrySession`. Move session ownership out of `HybridApp.ensureSessionRunning()`.
-- Start it from the activity and from `HybridCarScreen`. It must only enter the foreground after
-  `BLUETOOTH_CONNECT` is granted, otherwise Android 14+ throws.
-- Keep a data-source setting: Simulator or Adapter. The simulator must stay available, since it is
-  the only way to work on the UI without the car.
-- Notification with connection state and a Stop action.
-
-### 2.3 Protocol hardening in `:core`
-- Check each init command's answer instead of ignoring it; fail initialisation on anything but `OK`.
-- `ATSP6` assumes 500 kbps 11-bit CAN. If the first request returns `UNABLE TO CONNECT`, fall back
-  to `ATSP0` and read back `ATDPN`.
-- Multi-frame responses from `7D2`, `7B0`, `7C0`, `747`: confirm the adapter sends flow control to
-  the right id. OBDb marks several commands `fcm1`. If responses come back truncated, set flow
-  control explicitly (`ATFCSH <hdr>`, `ATFCSD 300000`, `ATFCSM1`) when switching headers.
-- After `STI` succeeds, shorten the timeout (`ATST0A`), and measure requests per second.
-- Mode 01 requests can be batched (up to six PIDs in one request to one ECU). This is worth doing
-  for the fast tier because the baseline is all Mode 01. The parser already reassembles
-  multi-frame answers; the decoder needs to split a multi-PID payload.
-- Add an `ATRV` read for adapter-side battery voltage.
-- Unit-test all of this by extending `MockElmAdapter`.
-
-### 2.4 Car probe
-- `core/.../obd/probe/PidProbeRunner.kt`: for every command in the profile, including disabled
-  alternates and on-demand ones, send it once (retry once on adapter error) and record the request,
-  raw adapter text, `ObdResult` type, negative response code, decoded values and elapsed time.
-- Also probe both candidate addresses for the hybrid ECU (`7D2` and `7E2`) and the engine ECU
-  (`700` and `7E0`) for each UDS command.
-- Phone screen "Car probe": a warning that the car must be parked in READY, a Run button, a result
-  list coloured by outcome, and an Export button that shares a JSON file.
-- Persist the result as profile overrides (enabled / disabled per command key) so the poller skips
-  dead PIDs from the first cycle. Apply overrides on top of the bundled profile at load time.
-- Never run the probe while the car is moving: refuse when the last known speed is above zero.
-- Acceptance: on the simulator with some commands marked unsupported, the export lists exactly
-  those as failed and the next session starts with them disabled.
-
-### 2.5 First session on the car (owner task, needs the build from 2.1 to 2.4)
-1. Park, switch to READY, plug in the OBDLink LX, pair it in Android Bluetooth settings.
-2. Run the probe and send back the exported JSON.
-3. Drive a short loop with a passenger watching, or record a log, and note: the sign of HV current
-   while accelerating and while braking, the brake pressure voltage with the pedal released, and
-   whether SOC matches the dash display.
-4. Use the results to resolve the calibration table in `docs/PLAN.md`.
-
-## Later phases (summary; details in `docs/PLAN.md`)
-
-- **Phase 3, phone UI and logging:** Compose dashboard and settings; Room database for trips,
-  samples and brake events; CSV and JSON export; parked-only HV battery screen once the probe shows
-  which battery commands answer.
-- **Phase 4, Android Auto polish:** install the DHU and verify the action strip, visible-area
-  handling and day / night; add a narrow layout for split screen; render only on state change.
-- **Phase 5, release:** final application id and name, release keystore (keep it outside the
-  repository; `.gitignore` already excludes `*.jks` and `keystore.properties`), signed `personal`
-  bundle, upload to Internal App Sharing, install through the Play link, test in the car.
-
-## Rules that must not be broken
-
-- Read-only bus access. `ObdSafety` allows services `01`, `09`, `21`, `22`. Do not add tester
-  present, session control, security access, writes, routines or actuator tests. The handoff's
-  ideas about HV fan control and forced battery discharge are out of scope unless the owner asks.
-- No PIDs hardcoded in Kotlin. They belong in the profile with a `role`.
-- A signal is `verified_2022` only when it was captured on a MY2022 car: OBDb's test cases today,
-  the owner's probe export later.
-- Glanceable car UI: no interaction beyond the action strip, no small text, no animation that
-  demands attention.
-- Keep the OBDb attribution (CC-BY-SA-4.0) in the profile and in `reference/obdb/`.
-
-## Open items for the owner
-
-- Final app name and application id (before the first Play upload).
-- Play developer account (in progress).
-- Probe export from the car once Phase 2 is built.
-
-## Phase 2.0: laptop probe (do this before any Bluetooth work in the app)
-
-The OBDLink LX is a Bluetooth serial device, so the owner's Windows laptop can talk to it directly.
-A script gets real data from the car faster than the app can, and an agent can iterate on it live
-while the owner sits in the parked car.
-
-### Setup (owner does the physical steps)
-1. Park, switch the car to READY, plug in the LX, press its button to make it discoverable.
-2. Pair it in Windows Bluetooth settings. Windows creates an outgoing COM port; find the number
-   under "More Bluetooth settings" > COM Ports (the outgoing one), or list ports from Python.
-3. Python 3.14 is installed. `pyserial` is needed: `python -m pip install pyserial`. Pin a
-   version that has been published for a while.
-
-### Script: `tools/probe_car.py`
-- Arguments: `--port COM5`, `--out probe-<timestamp>.json`, `--set profile|all`.
-- Open the port (baud rate is irrelevant for Bluetooth SPP), run the same init sequence as
-  `ElmClient.initialize()`, and record the answers to `ATI`, `STI`, `STDI`, `ATRV`, `ATDPN`.
-- Enforce the same whitelist as `ObdSafety` in the script itself: refuse to send any service
-  other than `01`, `09`, `21`, `22`. Send nothing else besides AT/ST adapter commands.
-- Steps, each written to the output as it completes so a dropped connection loses nothing:
-  1. Mode 01 supported-PID bitmaps (`0100`, `0120`, ... `01A0`) on `7DF`, recording which ECU
-     ids answer. Also `0902` (VIN) so the capture is tied to the car.
-  2. Every command in `corolla_2022_20l.json`, including disabled alternates and on-demand ones.
-  3. With `--set all`: every Mode 21 / 22 command in the three files under `reference/obdb/`
-     (Corolla Hybrid, Lexus UX, C-HR), de-duplicated by header and request. These are known
-     read requests from sibling cars. Do **not** brute-force unknown identifier ranges.
-  4. For UDS commands, try the alternate address too (`7D2` and `7E2`; `700` and `7E0`).
-- Per command record: header, receive filter, request, raw adapter text, outcome (data, negative
-  response with code, no data, adapter error), reassembled payload hex, decoded values using the
-  OBDb format, and elapsed milliseconds. Retry once on adapter error, never on a negative response.
-- If multi-frame answers come back truncated, apply the flow-control settings from 2.3 and
-  record which setting worked. That answer feeds straight into `ElmClient`.
-- Port the frame parsing from `ElmResponseParser.kt`; test the script against a fake serial
-  port fed with the OBDb sample responses used in `ObdDecodingTest.kt` before going to the car.
-
-### Second mode: `--log`
-Poll the baseline fast-tier commands in a loop and append timestamped rows to a CSV, printing
-requests per second. The owner runs it stationary first: pedal released, pedal pressed, brake
-pressed, A/C on and off. A short drive is only acceptable with a passenger operating the laptop.
-This resolves the HV current sign, the brake pressure resting voltage, and the achievable poll
-rate (see the calibration table in `docs/PLAN.md`).
-
-### What to do with the results
-- Commit the probe JSON under `reference/captures/`.
-- Update the `SPEC` table in `tools/build_profile.py`: enable what answered, drop what did not,
-  set confidence to `verified_2022`, add newly found signals with roles, regenerate the profile.
-- Turn interesting captured responses into test cases in `ObdDecodingTest.kt`.
-- NiMH battery: inspect the raw bytes of `747 22 182E` and `747 22 1814` to work out the block
-  count and scaling before writing any battery screen.
-
-### Effect on the rest of Phase 2
-The in-app probe screen (2.4) drops to low priority: keep only the persisted enable/disable
-overrides, or skip it entirely if the regenerated profile is accurate. Steps 2.1 to 2.3 are
-still required, because the phone needs its own Bluetooth transport and foreground service.
-
-## Feature request: DC-DC converter (12 V charging) status and power
-
-The owner wants to see whether the DC-DC converter is running and how much power it is
-converting. Checked in `reference/obdb/` on 2026-11-26:
-
-| Signal | Request (`7D2` -> `7DA`) | Formula | Evidence |
-| --- | --- | --- | --- |
-| DC-DC output current | `22 111C` | `raw * 25 / 32` A, 1 byte | Captured only on a MY2025 Corolla Hybrid; debug-only in the UX and C-HR files |
-| DC-DC low side voltage | `22 111D` | `raw * 1953 / 25000` V, 1 byte | Same |
-| DC-DC high side voltage | `22 111E` | `raw * 1220703 / 10000000` V, 2 bytes | Same |
-| DC-DC target voltage | `22 111F` | `raw * 1220703 / 10000000` V, 2 bytes | Same |
-| 12 V battery current | `22 15F7` | `raw * 38.147 / 10000 - 125` A, 2 bytes | Captured on MY2020 Corolla Hybrid, UX 2023, C-HR 2019 |
-| 12 V battery voltage | `22 15EE` | `raw * 0.31448 + 0.0125` V, 1 byte | Same |
-| 12 V battery temperature | `22 15F8` | `raw / 10 - 40` C, 2 bytes | In the signalsets, no capture checked |
-| Control module voltage | `01 42` on `7E0` | `raw / 1000` V | Confirmed on a MY2022 car, already in the baseline |
-
-Nothing in the three signalsets is an explicit converter on/off flag, and none of the `111x`
-requests is confirmed on a MY2022 2.0L. The MY2025 capture is from the later hybrid generation,
-so treat it as a hint only.
-
-Plan:
-1. Laptop probe: make sure `7D2 22 111C`, `111D`, `111E`, `111F`, `15F7`, `15EE`, `15F8` are in
-   the probe list (they are covered by `--set all`). Capture them in READY with loads off, then
-   with headlights, rear defroster and blower on, and once in ACC / ignition-on without READY.
-   The current should rise with load, and the ignition-on capture shows what "converter off" looks like.
-2. If `111C` and `111D` answer: add roles `DCDC_CURRENT_A` and `DCDC_LOW_V` (plus
-   `AUX_CURRENT_A` for `15F7`) to `SignalRole` and the `SPEC` table, medium tier. Derive
-   `dcdcKw = current * lowSideVolts / 1000` in `TelemetryAssembler` and
-   `dcdcActive = current > about 1 A`. Tune the threshold from the captures.
-3. If they do not answer: fall back to an inferred state from data that is confirmed. With the
-   converter running, 12 V bus voltage (`01 42`) sits around 13.5 to 14.5 V; with it off the bus
-   shows battery voltage, roughly 12 to 12.8 V. That gives on/off but **not** power. `15F7` is
-   the battery's own current, which is not the converter output, so do not label it as such.
-4. Display: add 12 V bus voltage, DC-DC amps and watts to the Thermal view (or a new
-   "Electrical" view), on the phone and in Android Auto. Extend `DriveSimulator.values()` with
-   the new roles, since a test requires it to cover every `SignalRole`.
-
-Expected behaviour to sanity-check against: in READY the converter runs almost continuously,
-so "off" will mostly appear with the car not in READY. Typical output is a few hundred watts,
-rising above 1 kW with heavy 12 V loads.
+- **Strictly read-only vehicle bus access:** `ObdSafety` permits services `01`, `09`, `21`, `22` only (and allowed AT/ST setup commands). Never add write, session control (`10`), security access (`27`), routine (`31`), tester-present (`3E`), or actuator/discharge commands without explicit owner instruction, and never brute-force unknown PIDs.
+- **No hardcoded PIDs in Kotlin:** All signals belong in `tools/build_profile.py` mapped to `SignalRole`.
+- **Keep keystores/passwords gitignored:** `.gitignore` excludes `*.jks`, `*.keystore`, and `keystore.properties`.
+- **Preserve OBDb attribution (`CC-BY-SA-4.0`)** in `reference/obdb/` and the generated profile.
