@@ -21,7 +21,7 @@ object ElmResponseParser {
     fun lines(text: String): List<String> =
         text.split('\r', '\n').map { it.replace(">", "").trim().uppercase() }.filter { it.isNotEmpty() }
 
-    fun parse(text: String): ParsedResponse {
+    fun parse(text: String, extendedAddressing: Boolean = false): ParsedResponse {
         val lines = lines(text).filterNot { it.startsWith("SEARCHING") }
         if (lines.isEmpty() || lines.any { it == "NO DATA" }) return ParsedResponse.NoData
         lines.firstOrNull { line -> errors.any { line == it || (it.length > 1 && line.contains(it)) } }
@@ -35,7 +35,13 @@ object ElmResponseParser {
                 return ParsedResponse.Error("Unparseable line: $line")
             }
             val id = compact.substring(0, 3)
-            val frame = compact.substring(3).chunked(2).map { it.toInt(16).toByte() }
+            val rawFrame = compact.substring(3).chunked(2).map { it.toInt(16).toByte() }
+            val frame = if (extendedAddressing) {
+                if (rawFrame.size < 2) return ParsedResponse.Error("Short extended frame: $line")
+                rawFrame.drop(1)
+            } else {
+                rawFrame
+            }
             val pci = frame[0].toInt() and 0xFF
             when (pci shr 4) {
                 0 -> {

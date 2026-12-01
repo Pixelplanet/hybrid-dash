@@ -214,7 +214,7 @@ class ObdForegroundService : Service() {
             LinkState.DISCONNECTED -> "Idle · ${state.source}"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_hybrid)
             .setContentTitle("HybridDash")
             .setContentText(statusText)
             .setOngoing(true)

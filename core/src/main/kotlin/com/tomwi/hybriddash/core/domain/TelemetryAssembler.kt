@@ -4,12 +4,15 @@ import com.tomwi.hybriddash.core.domain.calculator.BrakeCoachAnalyzer
 import com.tomwi.hybriddash.core.domain.calculator.BsfcCalculator
 import com.tomwi.hybriddash.core.domain.calculator.EfficiencyCalculator
 import com.tomwi.hybriddash.core.domain.calculator.FuelCalculator
+import com.tomwi.hybriddash.core.domain.calculator.FuelLevelFilter
 import com.tomwi.hybriddash.core.domain.calculator.PowerCalculator
 import com.tomwi.hybriddash.core.domain.calculator.WarmupStageDetector
 import com.tomwi.hybriddash.core.domain.model.BrakeState
 import com.tomwi.hybriddash.core.domain.model.GpsFix
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
+import com.tomwi.hybriddash.core.domain.model.PowerFlow
+import com.tomwi.hybriddash.core.domain.model.PowerMode
 import com.tomwi.hybriddash.core.domain.model.Temperatures
 import com.tomwi.hybriddash.core.obd.polling.PollStats
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
@@ -21,6 +24,7 @@ class TelemetryAssembler(
     private val staleAfterMs: Long = 15_000,
     private val warmup: WarmupStageDetector = WarmupStageDetector(),
     private val brakes: BrakeCoachAnalyzer = BrakeCoachAnalyzer(),
+    private val fuelFilter: FuelLevelFilter = FuelLevelFilter(),
 ) {
     private class Sample(val value: Double, val atMs: Long)
 
@@ -29,6 +33,9 @@ class TelemetryAssembler(
     private var lastSpeed: Sample? = null
     private var accel: Double? = null
     private var tripKm = 0.0
+    private var tripTimeHours = 0.0
+    private var evTripKm = 0.0
+    private var evTripTimeHours = 0.0
     private var tripFuelL = 0.0
     private var tripIceOutputWh = 0.0
     private var tripFuelEnergyWh = 0.0
@@ -82,8 +89,17 @@ class TelemetryAssembler(
             regenCoop = get(REGEN_COOPERATION)?.let { it > 0.5 },
         )
 
-        tripKm += (speed ?: 0.0) * dtHours
-        tripFuelL += (fuelLph ?: 0.0) * dtHours
+        val stepKm = (speed ?: 0.0) * dtHours
+        val stepFuelL = (fuelLph ?: 0.0) * dtHours
+        val iceOff = rpm != null && rpm < 50.0
+        tripKm += stepKm
+        tripTimeHours += dtHours
+        if (iceOff) {
+            evTripKm += stepKm
+            evTripTimeHours += dtHours
+        }
+        tripFuelL += stepFuelL
+
         if (dtHours > 0.0) {
             tripIceOutputWh += (iceKw ?: 0.0) * dtHours * 1000.0
             val fuelKw = fuelGs?.takeIf { it > 0.0 }?.let(EfficiencyCalculator::fuelInputKw) ?: 0.0
@@ -116,6 +132,15 @@ class TelemetryAssembler(
             }
         }
 
+        val powerFlow = computePowerFlow(
+            iceKw = iceKw,
+            hvKw = hvKw,
+            speedKmh = speed,
+            accelPedalPct = accelPedal,
+            brake = brake,
+            evMode = iceOff && (speed ?: 0.0) > 1.0,
+        )
+
         val tripIceEff = if (tripFuelEnergyWh >= 50.0) {
             (tripIceOutputWh / tripFuelEnergyWh * 100.0).coerceIn(0.0, 60.0)
         } else {
@@ -136,7 +161,38 @@ class TelemetryAssembler(
             null
         }
 
+        val avgL100 = if (tripKm > 0.05) tripFuelL / tripKm * 100.0 else null
+        val latG = get(LATERAL_G)
+        val lngG = get(LONGITUDINAL_G)
+        val fuelLevelL = fuelFilter.update(
+            rawFloatL = values[FUEL_LEVEL_L],
+            fuelBurnedL = stepFuelL,
+            speedKmh = speed,
+            accelKmhPerS = accel,
+            nowMs = nowMs,
+            dtSeconds = dtHours * 3600.0,
+            lateralG = latG,
+            longitudinalG = lngG,
+        )
+        val fuelLevelRawL = fuelFilter.lastRawL ?: get(FUEL_LEVEL_L)
+        val fuelLevelReliable = fuelFilter.levelSampleCount > 0 && fuelFilter.lastSampleLevel != false
+        val estimatedRangeKm = if (fuelLevelL != null && avgL100 != null && tripKm >= 0.3 && avgL100 in 1.5..25.0) {
+            (fuelLevelL / avgL100) * 100.0
+        } else {
+            null
+        }
+
         val auxVolts = get(AUX_V)
+        val auxCurrentA = get(AUX_CURRENT_A)
+        val auxPowerW = if (auxVolts != null && auxCurrentA != null) auxVolts * auxCurrentA else null
+        val dcdcActive = get(READY_STATE)?.let { it > 0.5 } ?: auxVolts?.let { it >= 13.3 }
+        val acKw = get(AC_KW)
+        val idleDcdcEstW = if ((speed ?: 0.0) < 1.0 && iceOff && dcdcActive == true && hvKw != null && hvKw > 0.0) {
+            ((hvKw - (acKw ?: 0.0)).coerceAtLeast(0.0)) * 1000.0
+        } else {
+            null
+        }
+
         val hvTemps = listOfNotNull(get(HV_TEMP_1_C), get(HV_TEMP_2_C), get(HV_TEMP_3_C))
         return HybridTelemetryState(
             link = LinkState.LIVE,
@@ -151,7 +207,8 @@ class TelemetryAssembler(
             hvCurrentA = amps,
             hvKw = hvKw,
             socPct = get(HV_SOC),
-            evMode = rpm != null && rpm < 50 && (speed ?: 0.0) > 1,
+            evMode = iceOff && (speed ?: 0.0) > 1,
+            powerFlow = powerFlow,
             fuelRateGs = fuelGs,
             fuelLph = fuelLph,
             bsfcGkWh = bsfc,
@@ -164,27 +221,47 @@ class TelemetryAssembler(
             engineChargeWh = engineChargeWh,
             hvDischargeWh = hvDischargeWh,
             instantL100 = if (fuelLph != null && speed != null) FuelCalculator.litresPer100Km(fuelLph, speed) else null,
-            avgL100 = if (tripKm > 0.05) tripFuelL / tripKm * 100.0 else null,
+            avgL100 = avgL100,
             tripKm = tripKm,
             tripFuelL = tripFuelL,
+            evDistancePct = if (tripKm > 0.05) (evTripKm / tripKm * 100.0).coerceIn(0.0, 100.0) else null,
+            evTimePct = if (tripTimeHours > 10.0 / 3600.0) (evTripTimeHours / tripTimeHours * 100.0).coerceIn(0.0, 100.0) else null,
+            estimatedRangeKm = estimatedRangeKm,
             warmup = warmup.update(coolant, rpm, nowMs),
             brake = brake,
             brakeHistory = brakes.history,
             accelPedalPct = accelPedal,
             mg2Rpm = get(MG2_RPM),
             mg2TorqueNm = get(MG2_TORQUE_NM),
-            acKw = get(AC_KW),
+            acKw = acKw,
             auxVolts = auxVolts,
-            auxCurrentA = get(AUX_CURRENT_A),
-            dcdcActive = get(READY_STATE)?.let { it > 0.5 } ?: auxVolts?.let { it >= 13.3 },
-            fuelLevelL = get(FUEL_LEVEL_L),
+            auxCurrentA = auxCurrentA,
+            auxPowerW = auxPowerW,
+            dcdcActive = dcdcActive,
+            idleDcdcEstW = idleDcdcEstW,
+            hvBoostVlV = get(HV_BOOST_VL_V),
+            hvBoostVhV = get(HV_BOOST_VH_V),
+            oilPressureKpa = get(OIL_PRESSURE_KPA),
+            fuelLevelL = fuelLevelL,
+            fuelLevelRawL = fuelLevelRawL,
+            fuelLevelReliable = fuelLevelReliable,
+            lateralG = latG,
+            longitudinalG = lngG,
             hvFanPct = get(HV_FAN_PCT),
             temps = Temperatures(
-                coolantC = coolant, catalystC = get(CATALYST_C), ambientC = get(AMBIENT_C), oilC = get(OIL_C),
+                coolantC = coolant,
+                catalystC = get(CATALYST_C),
+                ambientC = get(AMBIENT_C),
+                oilC = get(OIL_C),
+                cabinC = get(CABIN_C),
+                auxBatteryC = get(AUX_TEMP_C),
                 hvMaxC = hvTemps.maxOrNull() ?: get(HV_TEMP_MAX_C),
                 hvMinC = hvTemps.minOrNull() ?: get(HV_TEMP_MIN_C),
-                inverterMotorC = get(INV_MOTOR_C), inverterGeneratorC = get(INV_GEN_C), boostConverterC = get(BOOST_CONV_C),
-                inverterCoolantC = get(INV_COOLANT_C), transaxleOilC = get(TRANSAXLE_OIL_C),
+                inverterMotorC = get(INV_MOTOR_C),
+                inverterGeneratorC = get(INV_GEN_C),
+                boostConverterC = get(BOOST_CONV_C),
+                inverterCoolantC = get(INV_COOLANT_C),
+                transaxleOilC = get(TRANSAXLE_OIL_C),
             ),
             gpsLat = gps?.latitude,
             gpsLon = gps?.longitude,
@@ -194,6 +271,56 @@ class TelemetryAssembler(
             speedDeltaKmh = speedDelta,
             requestsPerSecond = stats.requestsPerSecond,
             disabledCommands = stats.disabled.size,
+        )
+    }
+
+    private fun computePowerFlow(
+        iceKw: Double?,
+        hvKw: Double?,
+        speedKmh: Double?,
+        accelPedalPct: Double?,
+        brake: BrakeState,
+        evMode: Boolean,
+    ): PowerFlow {
+        val ice = (iceKw ?: 0.0).coerceAtLeast(0.0)
+        val hv = hvKw ?: 0.0
+        val moving = (speedKmh ?: 0.0) >= 2.0
+        val coasting = moving && (accelPedalPct?.let { it <= 1.5 } ?: (ice < 1.0))
+
+        var iceToHv = 0.0
+        var wheelsToHv = 0.0
+        if (hv < -0.15) {
+            val chargeKw = -hv
+            if (moving && (brake != BrakeState.NONE || coasting)) {
+                if (brake != BrakeState.NONE || ice < 1.0) {
+                    wheelsToHv = chargeKw
+                } else {
+                    iceToHv = (ice * 0.85).coerceAtMost(chargeKw)
+                    wheelsToHv = (chargeKw - iceToHv).coerceAtLeast(0.0)
+                }
+            } else {
+                iceToHv = chargeKw
+            }
+        }
+
+        val hvToWheels = if (hv > 0.15 && (moving || ice > 0.5 || (accelPedalPct ?: 0.0) > 1.0)) hv else 0.0
+        val iceToWheels = (ice - iceToHv).coerceAtLeast(0.0)
+        val totalWheelKw = iceToWheels + hvToWheels - wheelsToHv
+        val mode = when {
+            wheelsToHv >= 0.5 -> PowerMode.REGEN
+            ice >= 0.8 && hvToWheels >= 0.8 -> PowerMode.HYBRID_ASSIST
+            ice >= 0.8 && iceToHv >= 0.8 -> PowerMode.ICE_CHARGE
+            ice >= 0.8 -> PowerMode.ICE_CRUISE
+            (moving && hvToWheels >= 0.3) || evMode -> PowerMode.EV
+            else -> PowerMode.IDLE
+        }
+        return PowerFlow(
+            mode = mode,
+            totalWheelKw = totalWheelKw,
+            iceToWheelsKw = iceToWheels,
+            iceToHvKw = iceToHv,
+            hvToWheelsKw = hvToWheels,
+            wheelsToHvKw = wheelsToHv,
         )
     }
 }

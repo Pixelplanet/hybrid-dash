@@ -36,6 +36,7 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
     private var frictionN = 0.0
     private var regenN = 0.0
     private var stopLight = false
+    private var lastAccelG = 0.0
 
     private fun speedAt(time: Double): Double {
         val x = time % loopS
@@ -58,6 +59,7 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
         kmh = speedAt(t)
         val v = kmh / 3.6
         val a = if ((t % loopS) + dt >= loopS) 0.0 else (speedAt(t + dt) / 3.6 - v) / dt
+        lastAccelG = (a / 9.81).coerceIn(-1.0, 1.0)
         t += dt
         val resistN = if (v > 0.1) 0.01 * MASS_KG * 9.81 + 0.39 * v * v else 0.0
         val forceN = MASS_KG * a + resistN
@@ -109,13 +111,20 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
         REGEN_TORQUE_NM to regenN * 0.32,
         REGEN_COOPERATION to if (regenN > 10) 1.0 else 0.0,
         STOP_LIGHT to if (stopLight) 1.0 else 0.0,
+        LATERAL_G to 0.0,
+        LONGITUDINAL_G to lastAccelG,
         COOLANT_C to coolant, CATALYST_C to catalyst, AMBIENT_C to ambientC, OIL_C to coolant - 3,
+        OIL_PRESSURE_KPA to if (iceOn) 180.0 + rpm * 0.04 else 0.0,
+        CABIN_C to 21.5,
         HV_TEMP_MAX_C to hvTemp + 1, HV_TEMP_MIN_C to hvTemp - 1,
         HV_TEMP_1_C to hvTemp - 0.5, HV_TEMP_2_C to hvTemp + 1.0, HV_TEMP_3_C to hvTemp - 1.0,
         HV_FAN_PCT to if (hvTemp > 35) 30.0 else 0.0,
         INV_GEN_C to inverter - 2, INV_MOTOR_C to inverter, BOOST_CONV_C to inverter - 4, INV_COOLANT_C to inverter - 8,
-        TRANSAXLE_OIL_C to inverter + 5, AC_KW to 0.4, AUX_V to 14.3, AUX_CURRENT_A to 1.8, READY_STATE to 1.0,
-        FUEL_LEVEL_L to 31.5,
+        TRANSAXLE_OIL_C to inverter + 5,
+        HV_BOOST_VL_V to volts,
+        HV_BOOST_VH_V to (if (abs(hvKw) > 10.0) 580.0 else 400.0),
+        AC_KW to 0.4, AUX_V to 14.3, AUX_CURRENT_A to 1.8, AUX_TEMP_C to ambientC + 2.0,
+        READY_STATE to 1.0, FUEL_LEVEL_L to 31.5,
     )
 
     private companion object {

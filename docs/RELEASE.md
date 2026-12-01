@@ -56,11 +56,14 @@ Stock Android Auto rejects sideloaded apps unless installed via Google Play or w
 `extras;google;auto` is not pre-installed in the SDK on this machine. To test Android Auto locally on Windows:
 
 1. Open Android Studio -> **SDK Manager** -> **SDK Tools** -> install **Android Auto Desktop Head Unit Emulator** (`extras;google;auto`).
-2. Start a phone emulator or connect your phone via USB, then run:
+2. Start a phone emulator (`.\run-emulator.bat`) or connect your phone via USB, enable **Unknown sources** + **Start head unit server** inside Android Auto Developer Settings, then run:
    ```powershell
-   & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" forward tcp:5277 tcp:5277
-   & "$env:LOCALAPPDATA\Android\Sdk\extras\google\auto\desktop-head-unit.exe"
+   .\run-dhu.bat                      # 1280x720 Corolla widescreen preset (default)
+   .\run-dhu.bat -Preset standard     # 800x480 head unit
+   .\run-dhu.bat -Preset ultrawide    # 1920x1080 w/ vertical margins
+   .\run-dhu.bat -Install             # Build personalDebug, install, forward tcp:5277, launch DHU
    ```
+   Pass `-Serial <device-id>` when multiple adb devices are connected, or edit the `.ini` presets under `tools/dhu/`.
 3. Verify the action strip (`Drive`/`Thermal` + `Reconnect`), split-screen vs. widescreen resize (`onStableAreaChanged`), and day/night theme switch.
 
 ## 6. First in-car verification checklist

@@ -3,16 +3,15 @@ package com.tomwi.hybriddash
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,24 +19,26 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,46 +51,66 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tomwi.hybriddash.core.domain.model.BsfcBand
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.data.TripSample
 import com.tomwi.hybriddash.data.TripSummary
 import com.tomwi.hybriddash.obd.BondedDevice
 import com.tomwi.hybriddash.obd.DataSource
+import com.tomwi.hybriddash.obd.DriveHeroMode
 import com.tomwi.hybriddash.obd.ObdConfig
 import com.tomwi.hybriddash.obd.bondedBluetoothDevices
 import com.tomwi.hybriddash.obd.hasBluetoothConnectPermission
 import com.tomwi.hybriddash.obd.hasLocationPermission
 import com.tomwi.hybriddash.obd.hasPostNotificationsPermission
-import com.tomwi.hybriddash.render.DashView
-import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
+import com.tomwi.hybriddash.ui.AutoPreviewScreen
+import com.tomwi.hybriddash.ui.BidirectionalMeterBar
+import com.tomwi.hybriddash.ui.CaptureTab
+import com.tomwi.hybriddash.ui.CockpitCard
+import com.tomwi.hybriddash.ui.CockpitColors
+import com.tomwi.hybriddash.ui.CockpitNavIcon
+import com.tomwi.hybriddash.ui.LinearMeterBar
+import com.tomwi.hybriddash.ui.NavIconKind
+import com.tomwi.hybriddash.ui.PowerFlowHeroCard
+import com.tomwi.hybriddash.ui.SectionHeader
+import com.tomwi.hybriddash.ui.SectionIconKind
+import com.tomwi.hybriddash.ui.StatusPill
+import com.tomwi.hybriddash.ui.TabularMetric
+import com.tomwi.hybriddash.ui.ThermalMeterRow
 import com.tomwi.hybriddash.ui.TripInspectorDialog
 import com.tomwi.hybriddash.ui.formatEnergyText
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private enum class PhoneTab(val title: String, val badge: String) {
-    DASHBOARD("Dash", "AA"),
-    THERMAL("Thermal", "°C"),
-    TRIPS("Trips", "DB"),
-    ADAPTER("Adapter", "BT"),
+private enum class PhoneTab(val title: String, val icon: NavIconKind) {
+    DASHBOARD("Dash", NavIconKind.DASH),
+    HEALTH("Health", NavIconKind.HEALTH),
+    TRIPS("Trips", NavIconKind.TRIPS),
+    CAPTURE("Capture", NavIconKind.CAPTURE),
+    ADAPTER("Adapter", NavIconKind.ADAPTER),
 }
 
-/** Phase 3 phone UI: Android Auto canvas preview, thermal & electrical view, SQLite trips/export, and OBD settings. */
+/** Phase 3-5 phone UI: cockpit dashboard, thermal/health meters, SQLite trips/export, read-only Capture, and OBD settings. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,18 +120,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    background = Color(0xFF0B0E11),
-                    surface = Color(0xFF14191F),
-                    surfaceVariant = Color(0xFF181F26),
-                    onBackground = Color(0xFFF2F5F7),
-                    onSurface = Color(0xFFF2F5F7),
-                    onSurfaceVariant = Color(0xFFB0BEC5),
+                    primary = CockpitColors.Cyan,
+                    onPrimary = CockpitColors.Bg,
+                    background = CockpitColors.Bg,
+                    surface = CockpitColors.Surface,
+                    surfaceVariant = CockpitColors.SurfaceElevated,
+                    onBackground = CockpitColors.TextPrimary,
+                    onSurface = CockpitColors.TextPrimary,
+                    onSurfaceVariant = CockpitColors.TextSecondary,
+                    outline = CockpitColors.Border,
                 ),
             ) {
                 val state by app.repository.state.collectAsStateWithLifecycle()
                 val config by app.settings.config.collectAsStateWithLifecycle()
-                var activeTab by remember { mutableStateOf(PhoneTab.DASHBOARD) }
-                var canvasView by remember { mutableStateOf(DashView.DRIVE) }
+                var activeTab by rememberSaveable { mutableStateOf(PhoneTab.DASHBOARD) }
+                var showAutoPreview by rememberSaveable { mutableStateOf(false) }
                 var permVersion by remember { mutableIntStateOf(0) }
                 var showPicker by remember { mutableStateOf(false) }
 
@@ -145,211 +169,631 @@ class MainActivity : ComponentActivity() {
                     if (req.isNotEmpty()) permissionLauncher.launch(req.toTypedArray())
                 }
 
-                Scaffold(
-                    modifier = Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
-                    containerColor = Color(0xFF0B0E11),
-                    contentColor = Color(0xFFF2F5F7),
-                    bottomBar = {
-                        NavigationBar(containerColor = Color(0xFF14191F)) {
-                            PhoneTab.entries.forEach { tab ->
-                                NavigationBarItem(
-                                    selected = activeTab == tab,
-                                    onClick = { activeTab = tab },
-                                    icon = { Text(tab.badge, fontWeight = FontWeight.Bold) },
-                                    label = { Text(tab.title) },
-                                )
+                if (showAutoPreview) {
+                    AutoPreviewScreen(
+                        state = state,
+                        heroMode = config.driveHeroMode,
+                        onSelectHeroMode = { app.settings.setDriveHeroMode(it) },
+                        onClose = { showAutoPreview = false },
+                    )
+                } else {
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize().background(CockpitColors.Bg).safeDrawingPadding(),
+                        containerColor = CockpitColors.Bg,
+                        contentColor = CockpitColors.TextPrimary,
+                        bottomBar = {
+                            Column {
+                                HorizontalDivider(thickness = 1.dp, color = CockpitColors.Border)
+                                NavigationBar(containerColor = CockpitColors.Surface, tonalElevation = 0.dp) {
+                                    val navColors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = CockpitColors.Cyan,
+                                        selectedTextColor = CockpitColors.TextPrimary,
+                                        indicatorColor = CockpitColors.SurfaceElevated,
+                                        unselectedIconColor = CockpitColors.TextMuted,
+                                        unselectedTextColor = CockpitColors.TextMuted,
+                                    )
+                                    PhoneTab.entries.forEach { tab ->
+                                        val selected = activeTab == tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { activeTab = tab },
+                                            colors = navColors,
+                                            icon = {
+                                                CockpitNavIcon(
+                                                    kind = tab.icon,
+                                                    tint = if (selected) CockpitColors.Cyan else CockpitColors.TextMuted,
+                                                )
+                                            },
+                                            label = { Text(tab.title, fontSize = 11.sp, maxLines = 1) },
+                                        )
+                                    }
+                                }
                             }
-                        }
-                    },
-                ) { innerPadding ->
-                    Column(Modifier.fillMaxSize().padding(innerPadding)) {
-                        when (activeTab) {
-                            PhoneTab.DASHBOARD -> DashboardTab(
-                                state = state,
-                                canvasView = canvasView,
-                                onToggleCanvas = {
-                                    canvasView = if (canvasView == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
-                                },
-                            )
-                            PhoneTab.THERMAL -> ThermalTab(state)
-                            PhoneTab.TRIPS -> TripsTab(app, this@MainActivity)
-                            PhoneTab.ADAPTER -> AdapterTab(
-                                state = state,
-                                config = config,
-                                btGranted = btGranted,
-                                notifGranted = notifGranted,
-                                locGranted = locGranted,
-                                onSelectSource = { src ->
-                                    app.settings.setSource(src)
-                                    if (src == DataSource.ADAPTER) {
-                                        if (!btGranted) {
-                                            requestNeededPermissions()
-                                        } else if (config.deviceAddress == null) {
-                                            showPicker = true
+                        },
+                    ) { innerPadding ->
+                        Column(Modifier.fillMaxSize().padding(innerPadding)) {
+                            when (activeTab) {
+                                PhoneTab.DASHBOARD -> DashboardTab(
+                                    state = state,
+                                    onOpenAutoPreview = { showAutoPreview = true },
+                                )
+                                PhoneTab.HEALTH -> HealthTab(state)
+                                PhoneTab.TRIPS -> TripsTab(app, this@MainActivity)
+                                PhoneTab.CAPTURE -> CaptureTab(
+                                    app = app,
+                                    context = this@MainActivity,
+                                    state = state,
+                                    config = config,
+                                    onShareJson = { file -> shareExport(this@MainActivity, file, "application/json") },
+                                )
+                                PhoneTab.ADAPTER -> AdapterTab(
+                                    state = state,
+                                    config = config,
+                                    btGranted = btGranted,
+                                    notifGranted = notifGranted,
+                                    locGranted = locGranted,
+                                    onSelectSource = { src ->
+                                        app.settings.setSource(src)
+                                        if (src == DataSource.ADAPTER) {
+                                            if (!btGranted) {
+                                                requestNeededPermissions()
+                                            } else if (config.deviceAddress == null) {
+                                                showPicker = true
+                                            } else {
+                                                app.restartSession()
+                                            }
                                         } else {
                                             app.restartSession()
                                         }
-                                    } else {
-                                        app.restartSession()
-                                    }
-                                },
-                                onSelectAdapter = {
-                                    if (!btGranted) requestNeededPermissions() else showPicker = true
-                                },
-                                onRequestNotif = { requestNeededPermissions() },
-                                onRequestLocation = { requestNeededPermissions(includeLocation = true) },
-                                onReconnect = { app.restartSession() },
-                                onStop = { app.stopSession() },
-                            )
+                                    },
+                                    onSelectAdapter = {
+                                        if (!btGranted) requestNeededPermissions() else showPicker = true
+                                    },
+                                    onRequestNotif = { requestNeededPermissions() },
+                                    onRequestLocation = { requestNeededPermissions(includeLocation = true) },
+                                    onReconnect = { app.restartSession() },
+                                    onStop = { app.stopSession() },
+                                )
+                            }
                         }
                     }
-                }
 
-                if (showPicker) {
-                    AdapterPickerDialog(
-                        devices = bonded,
-                        selectedAddress = config.deviceAddress,
-                        onSelect = { dev ->
-                            app.settings.selectAdapter(dev.address, dev.name)
-                            showPicker = false
-                            app.restartSession()
-                        },
-                        onDismiss = { showPicker = false },
-                    )
+                    if (showPicker) {
+                        AdapterPickerDialog(
+                            devices = bonded,
+                            selectedAddress = config.deviceAddress,
+                            onSelect = { dev ->
+                                app.settings.selectAdapter(dev.address, dev.name)
+                                showPicker = false
+                                app.restartSession()
+                            },
+                            onDismiss = { showPicker = false },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DashboardTab(
     state: HybridTelemetryState,
-    canvasView: DashView,
-    onToggleCanvas: () -> Unit,
+    onOpenAutoPreview: () -> Unit,
 ) {
-    val renderer = remember { TelemetryCanvasRenderer() }
-    var splitPreview by remember { mutableStateOf(false) }
-    var darkPreview by remember { mutableStateOf(true) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box(
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF050709)),
-            contentAlignment = Alignment.Center,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Top cockpit header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val canvasModifier = if (splitPreview) {
-                Modifier.fillMaxWidth(0.68f).aspectRatio(1f)
-            } else {
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-            }
-            Canvas(canvasModifier.clickable(onClick = onToggleCanvas)) {
-                drawIntoCanvas {
-                    renderer.draw(
-                        it.nativeCanvas,
-                        Rect(0, 0, size.width.toInt(), size.height.toInt()),
-                        state,
-                        canvasView,
-                        dark = darkPreview,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF090D13))
+                        .border(1.dp, CockpitColors.Border, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Column {
+                    Text(
+                        "HybridDash",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CockpitColors.TextPrimary,
+                    )
+                    Text(
+                        state.source.ifBlank { "Standby" },
+                        fontSize = 12.sp,
+                        color = CockpitColors.TextSecondary,
                     )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val linkCol = when (state.link) {
+                    LinkState.LIVE -> CockpitColors.Emerald
+                    LinkState.CONNECTING -> CockpitColors.Amber
+                    else -> CockpitColors.Red
+                }
+                StatusPill(state.link.name, linkCol)
+                OutlinedButton(
+                    onClick = onOpenAutoPreview,
+                    shape = RoundedCornerShape(999.dp),
+                ) {
+                    Text("Auto View", fontSize = 12.sp)
+                }
+            }
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = canvasView == DashView.THERMAL,
-                onClick = onToggleCanvas,
-                label = { Text(if (canvasView == DashView.DRIVE) "Drive" else "Thermal") },
+
+        // 1) Hero Power Flow card
+        PowerFlowHeroCard(state)
+
+        // 2) Fuel & Range card
+        CockpitCard {
+            SectionHeader(
+                title = "Fuel & Range",
+                trailing = "EV ${pctStr(state.evDistancePct)} dist · ${pctStr(state.evTimePct)} time",
+                icon = SectionIconKind.FUEL,
             )
-            FilterChip(
-                selected = splitPreview,
-                onClick = { splitPreview = !splitPreview },
-                label = { Text(if (splitPreview) "Split 1:1" else "Wide 16:9") },
+            Spacer(Modifier.height(10.dp))
+
+            val (nowVal, nowUnit, nowCol) = when {
+                state.evMode -> Triple("0.0", "L/100km (EV)", CockpitColors.Emerald)
+                state.instantL100 != null -> Triple("%.1f".format(Locale.US, state.instantL100), "L/100km", CockpitColors.TextPrimary)
+                state.fuelLph != null -> Triple("%.2f".format(Locale.US, state.fuelLph), "L/h (idle)", CockpitColors.Cyan)
+                else -> Triple("--", "L/100km", CockpitColors.TextMuted)
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TabularMetric("Instant", nowVal, nowUnit, nowCol, Modifier.weight(1f))
+                TabularMetric(
+                    "Trip Avg",
+                    state.avgL100?.let { "%.1f".format(Locale.US, it) } ?: "--",
+                    "L/100km",
+                    modifier = Modifier.weight(1f),
+                )
+                TabularMetric(
+                    "Est. Range",
+                    state.estimatedRangeKm?.let { "%.0f".format(Locale.US, it) } ?: "--",
+                    "km",
+                    CockpitColors.Cyan,
+                    Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            val tankL = state.fuelLevelL
+            val tankFrac = ((tankL ?: 0.0) / 43.0).toFloat()
+            val tankCol = when {
+                tankL == null -> CockpitColors.TextMuted
+                tankL <= 7.0 -> CockpitColors.Red
+                tankL <= 12.0 -> CockpitColors.Amber
+                else -> CockpitColors.Cyan
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (state.fuelLevelReliable) "Fuel Tank · Level-locked" else "Fuel Tank · Tilt / Slosh Hold",
+                    color = if (state.fuelLevelReliable) CockpitColors.TextSecondary else CockpitColors.Amber,
+                    fontSize = 12.sp,
+                )
+                Text(
+                    "${fmt(tankL, 1, "L")} / 43 L",
+                    color = tankCol,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            LinearMeterBar(
+                fraction = tankFrac,
+                color = tankCol,
+                reserveMarkerFraction = 7f / 43f,
+                height = 7.dp,
             )
-            FilterChip(
-                selected = !darkPreview,
-                onClick = { darkPreview = !darkPreview },
-                label = { Text(if (darkPreview) "Night" else "Day") },
+
+            Spacer(Modifier.height(10.dp))
+            val evDist = state.evDistancePct
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("EV Distance Share", color = CockpitColors.TextSecondary, fontSize = 12.sp)
+                Text(
+                    pctStr(evDist),
+                    color = CockpitColors.Emerald,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            LinearMeterBar(fraction = ((evDist ?: 0.0) / 100.0).toFloat(), color = CockpitColors.Emerald, height = 6.dp)
+        }
+
+        // 3) 12 V & Electrical card
+        CockpitCard {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeader("12 V & Electrical", modifier = Modifier.weight(1f), icon = SectionIconKind.ELECTRICAL)
+                val (dcLabel, dcCol) = when {
+                    state.dcdcActive == true && state.idleDcdcEstW != null ->
+                        "DC-DC ON (~%.0f W)".format(Locale.US, state.idleDcdcEstW) to CockpitColors.Emerald
+                    state.dcdcActive == true -> "DC-DC ON" to CockpitColors.Emerald
+                    state.dcdcActive == false -> "DC-DC OFF" to CockpitColors.Red
+                    else -> "DC-DC --" to CockpitColors.TextMuted
+                }
+                StatusPill(dcLabel, dcCol)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TabularMetric("12 V Bus", fmt(state.auxVolts, 2, ""), "V", modifier = Modifier.weight(1f))
+                val battColor = when {
+                    state.auxPowerW == null -> CockpitColors.TextMuted
+                    state.auxPowerW!! >= 0 -> CockpitColors.Emerald
+                    else -> CockpitColors.Red
+                }
+                TabularMetric(
+                    "12 V Batt",
+                    state.auxPowerW?.let { "%+.0f".format(Locale.US, it) } ?: "--",
+                    "W",
+                    battColor,
+                    Modifier.weight(1f),
+                )
+                TabularMetric(
+                    "HV Boost",
+                    if (state.hvBoostVlV != null && state.hvBoostVhV != null) {
+                        "${"%.0f".format(Locale.US, state.hvBoostVlV)}→${"%.0f".format(Locale.US, state.hvBoostVhV)}"
+                    } else {
+                        "--"
+                    },
+                    "V",
+                    CockpitColors.Cyan,
+                    Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("12 V Battery Flow", color = CockpitColors.TextSecondary, fontSize = 12.sp)
+                Text(
+                    state.auxCurrentA?.let { "%+.1f A · A/C %s".format(Locale.US, it, fmt(state.acKw, 2, "kW")) }
+                        ?: "A/C ${fmt(state.acKw, 2, "kW")}",
+                    color = CockpitColors.TextSecondary,
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            BidirectionalMeterBar(
+                signedFraction = ((state.auxCurrentA ?: 0.0) / 60.0).toFloat(),
+                positiveColor = CockpitColors.Emerald,
+                negativeColor = CockpitColors.Red,
+                height = 6.dp,
             )
         }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "${state.source} (${state.link}) · ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · ${state.disabledCommands} disabled",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8A97A3),
-            )
-            MetricRow(
-                "ICE η (Now/Avg)" to "${pctStr(state.iceThermalEffPct)} / ${pctStr(state.tripIceThermalEffPct)}",
-                "Hybrid η (Now/Avg)" to "${pctStr(state.hybridThermalEffPct)} / ${pctStr(state.tripHybridThermalEffPct)}",
-                "BSFC" to fmt(state.bsfcGkWh, 0, "g/kWh"),
-            )
-            MetricRow(
-                "Brake Regen" to formatEnergyText(state.regenBrakeWh),
-                "Engine Charge" to formatEnergyText(state.engineChargeWh),
-                "HV / SOC" to "${fmt(state.hvKw, 1, "kW")} · ${fmt(state.socPct, 0, "%")}",
-            )
-            MetricRow(
-                "OBD Speed" to fmt(state.speedKmh, 0, "km/h"),
-                "GPS Speed" to fmt(state.gpsSpeedKmh, 1, "km/h"),
-                "Speed Δ" to (state.speedDeltaKmh?.let { "%+.1f km/h".format(Locale.US, it) } ?: "--"),
-            )
-            MetricRow(
-                "ICE Power" to fmt(state.iceKw, 1, "kW"),
-                "Mode / Warm-up" to "${if (state.evMode) "EV" else "ICE"} · ${state.warmup?.label ?: "--"}",
-                "Fuel (Now/Avg)" to "${fmt(state.instantL100, 1, "")} / ${fmt(state.avgL100, 1, "")}",
-            )
-            MetricRow(
-                "12 V Bus / Batt" to "${fmt(state.auxVolts, 2, "V")} · ${fmt(state.auxCurrentA, 1, "A")}",
-                "DC-DC" to when (state.dcdcActive) {
-                    true -> "ON"
-                    false -> "OFF"
-                    null -> "--"
-                },
-                "Trip / Brake" to "${fmt(state.tripKm, 2, "km")} · ${state.brake.name}",
-            )
+
+        // 4) Energy & Efficiency card
+        CockpitCard {
+            SectionHeader("Energy & Efficiency", icon = SectionIconKind.EFFICIENCY)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val bsfcColor = when (state.bsfcBand) {
+                    BsfcBand.OPTIMAL -> CockpitColors.Teal
+                    BsfcBand.GOOD -> CockpitColors.Amber
+                    BsfcBand.FAIR -> CockpitColors.Orange
+                    BsfcBand.POOR -> CockpitColors.Red
+                    null -> CockpitColors.TextMuted
+                }
+                TabularMetric(
+                    "ICE η (Now/Avg)",
+                    "${pctStr(state.iceThermalEffPct)}/${pctStr(state.tripIceThermalEffPct)}",
+                    valueColor = bsfcColor,
+                    modifier = Modifier.weight(1.2f),
+                )
+                TabularMetric(
+                    "Hybrid η",
+                    pctStr(state.tripHybridThermalEffPct),
+                    valueColor = CockpitColors.Emerald,
+                    modifier = Modifier.weight(0.9f),
+                )
+                TabularMetric(
+                    "BSFC",
+                    state.bsfcGkWh?.let { "%.0f".format(Locale.US, it) } ?: "--",
+                    "g/kWh",
+                    bsfcColor,
+                    Modifier.weight(0.9f),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            val totalChg = (state.regenBrakeWh + state.engineChargeWh).coerceAtLeast(1.0)
+            val regenShare = (state.regenBrakeWh / totalChg).toFloat().coerceIn(0f, 1f)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "Brake Regen ${formatEnergyText(state.regenBrakeWh)}",
+                    color = CockpitColors.Emerald,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Engine→HV ${formatEnergyText(state.engineChargeWh)}",
+                    color = CockpitColors.Cyan,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(CockpitColors.Track),
+            ) {
+                if (state.regenBrakeWh + state.engineChargeWh > 0.5) {
+                    if (regenShare > 0.01f) {
+                        Box(Modifier.weight(regenShare).height(7.dp).background(CockpitColors.Emerald))
+                    }
+                    if (1f - regenShare > 0.01f) {
+                        Box(Modifier.weight(1f - regenShare).height(7.dp).background(CockpitColors.Cyan))
+                    }
+                }
+            }
+        }
+
+        // 5) Speed & Trip card
+        CockpitCard {
+            SectionHeader("Speed & Trip", icon = SectionIconKind.SPEED)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TabularMetric("OBD / GPS", "${fmt(state.speedKmh, 0, "")}/${fmt(state.gpsSpeedKmh, 0, "")}", "km/h", modifier = Modifier.weight(1.1f))
+                TabularMetric(
+                    "Speed Δ",
+                    state.speedDeltaKmh?.let { "%+.1f".format(Locale.US, it) } ?: "--",
+                    "km/h",
+                    modifier = Modifier.weight(0.9f),
+                )
+                TabularMetric(
+                    "Trip",
+                    "%.2f".format(Locale.US, state.tripKm),
+                    "km · ${"%.2f".format(Locale.US, state.tripFuelL)} L",
+                    modifier = Modifier.weight(1.2f),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ThermalTab(state: HybridTelemetryState) {
+private fun HealthTab(state: HybridTelemetryState) {
     val t = state.temps
-    val items = listOf(
-        "Coolant" to fmt(t.coolantC, 1, "°C"),
-        "Engine Oil" to fmt(t.oilC, 1, "°C"),
-        "Catalyst" to fmt(t.catalystC, 0, "°C"),
-        "Transaxle Oil" to fmt(t.transaxleOilC, 1, "°C"),
-        "MG2 Inverter" to fmt(t.inverterMotorC, 1, "°C"),
-        "Gen Inverter" to fmt(t.inverterGeneratorC, 1, "°C"),
-        "Boost Converter" to fmt(t.boostConverterC, 1, "°C"),
-        "Inverter Coolant" to fmt(t.inverterCoolantC, 1, "°C"),
-        "HV Pack Max" to fmt(t.hvMaxC, 1, "°C"),
-        "HV Pack Min" to fmt(t.hvMinC, 1, "°C"),
-        "HV Fan" to fmt(state.hvFanPct, 0, "%"),
-        "Ambient" to fmt(t.ambientC, 1, "°C"),
-        "12 V Bus" to fmt(state.auxVolts, 2, "V"),
-        "12 V Current" to fmt(state.auxCurrentA, 2, "A"),
-        "DC-DC State" to when (state.dcdcActive) {
-            true -> "Active (READY)"
-            false -> "Off"
-            null -> "--"
-        },
-        "A/C Power" to fmt(state.acKw, 2, "kW"),
-        "Fuel Remaining" to fmt(state.fuelLevelL, 1, "L"),
-        "HV Pack V / A" to "${fmt(state.hvVoltage, 0, "V")} / ${fmt(state.hvCurrentA, 1, "A")}",
-    )
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(items.chunked(2)) { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((label, value) in pair) {
-                    MetricCard(label, value, Modifier.weight(1f))
+        item {
+            CockpitCard {
+                SectionHeader("Engine", icon = SectionIconKind.ENGINE)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThermalMeterRow(
+                        label = "Coolant",
+                        valueText = fmt(t.coolantC, 1, "°C"),
+                        fraction = norm(t.coolantC, 0.0, 110.0),
+                        zoneColor = tempColor(t.coolantC, coldBelow = 50.0, warmAt = 98.0, hotAt = 105.0),
+                    )
+                    ThermalMeterRow(
+                        label = "Engine Oil",
+                        valueText = fmt(t.oilC, 1, "°C"),
+                        fraction = norm(t.oilC, 0.0, 125.0),
+                        zoneColor = tempColor(t.oilC, coldBelow = 50.0, warmAt = 105.0, hotAt = 118.0),
+                    )
+                    ThermalMeterRow(
+                        label = "Oil Pressure",
+                        valueText = fmt(state.oilPressureKpa, 0, "kPa"),
+                        fraction = norm(state.oilPressureKpa, 0.0, 500.0),
+                        zoneColor = if (state.oilPressureKpa == null) CockpitColors.TextMuted else CockpitColors.Cyan,
+                    )
+                    ThermalMeterRow(
+                        label = "Catalyst B1S1",
+                        valueText = fmt(t.catalystC, 0, "°C"),
+                        fraction = norm(t.catalystC, 0.0, 900.0),
+                        zoneColor = tempColor(t.catalystC, coldBelow = 250.0, warmAt = 780.0, hotAt = 880.0),
+                    )
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+
+        item {
+            CockpitCard {
+                SectionHeader("Hybrid & eCVT", icon = SectionIconKind.HYBRID)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThermalMeterRow(
+                        label = "Transaxle Oil",
+                        valueText = fmt(t.transaxleOilC, 1, "°C"),
+                        fraction = norm(t.transaxleOilC, 0.0, 110.0),
+                        zoneColor = tempColor(t.transaxleOilC, coldBelow = 15.0, warmAt = 85.0, hotAt = 100.0),
+                    )
+                    ThermalMeterRow(
+                        label = "MG2 Inverter",
+                        valueText = fmt(t.inverterMotorC, 1, "°C"),
+                        fraction = norm(t.inverterMotorC, 0.0, 100.0),
+                        zoneColor = tempColor(t.inverterMotorC, coldBelow = 10.0, warmAt = 75.0, hotAt = 90.0),
+                    )
+                    ThermalMeterRow(
+                        label = "Gen Inverter",
+                        valueText = fmt(t.inverterGeneratorC, 1, "°C"),
+                        fraction = norm(t.inverterGeneratorC, 0.0, 100.0),
+                        zoneColor = tempColor(t.inverterGeneratorC, coldBelow = 10.0, warmAt = 75.0, hotAt = 90.0),
+                    )
+                    ThermalMeterRow(
+                        label = "Boost Converter",
+                        valueText = fmt(t.boostConverterC, 1, "°C"),
+                        fraction = norm(t.boostConverterC, 0.0, 100.0),
+                        zoneColor = tempColor(t.boostConverterC, coldBelow = 10.0, warmAt = 75.0, hotAt = 90.0),
+                    )
+                    ThermalMeterRow(
+                        label = "Inverter Coolant",
+                        valueText = fmt(t.inverterCoolantC, 1, "°C"),
+                        fraction = norm(t.inverterCoolantC, 0.0, 80.0),
+                        zoneColor = tempColor(t.inverterCoolantC, coldBelow = 10.0, warmAt = 60.0, hotAt = 70.0),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("HV Boost Bus (VL → VH)", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                        Text(
+                            "${fmt(state.hvBoostVlV, 0, "V")} → ${fmt(state.hvBoostVhV, 0, "V")}",
+                            color = CockpitColors.Cyan,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            CockpitCard {
+                SectionHeader("HV NiMH Battery", icon = SectionIconKind.BATTERY)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ThermalMeterRow(
+                        label = "Pack Max Temp",
+                        valueText = fmt(t.hvMaxC, 1, "°C"),
+                        fraction = norm(t.hvMaxC, 0.0, 55.0),
+                        zoneColor = tempColor(t.hvMaxC, coldBelow = 10.0, warmAt = 38.0, hotAt = 46.0),
+                    )
+                    ThermalMeterRow(
+                        label = "Pack Min Temp",
+                        valueText = fmt(t.hvMinC, 1, "°C"),
+                        fraction = norm(t.hvMinC, 0.0, 55.0),
+                        zoneColor = tempColor(t.hvMinC, coldBelow = 10.0, warmAt = 38.0, hotAt = 46.0),
+                    )
+                    ThermalMeterRow(
+                        label = "HV Cooling Fan",
+                        valueText = fmt(state.hvFanPct, 0, "%"),
+                        fraction = norm(state.hvFanPct, 0.0, 100.0),
+                        zoneColor = if ((state.hvFanPct ?: 0.0) > 60.0) CockpitColors.Amber else CockpitColors.Cyan,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("HV Pack V / A", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                        Text(
+                            "${fmt(state.hvVoltage, 0, "V")} · ${state.hvCurrentA?.let { "%+.1f A".format(Locale.US, it) } ?: "--"}",
+                            color = CockpitColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            CockpitCard {
+                SectionHeader("12 V & Climate", icon = SectionIconKind.CLIMATE)
+                Spacer(Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val auxCol = when {
+                        state.auxVolts == null -> CockpitColors.TextMuted
+                        state.auxVolts!! < 12.2 -> CockpitColors.Red
+                        state.auxVolts!! >= 13.4 -> CockpitColors.Emerald
+                        else -> CockpitColors.Amber
+                    }
+                    ThermalMeterRow(
+                        label = "12 V Bus Voltage",
+                        valueText = fmt(state.auxVolts, 2, "V"),
+                        fraction = norm(state.auxVolts, 10.0, 15.0),
+                        zoneColor = auxCol,
+                        subtitle = when {
+                            state.dcdcActive == true && state.idleDcdcEstW != null ->
+                                "DC-DC Active · Parked draw est. ~%.0f W".format(Locale.US, state.idleDcdcEstW)
+                            state.dcdcActive == true -> "DC-DC Active (READY)"
+                            state.dcdcActive == false -> "DC-DC Off (12V battery only)"
+                            else -> null
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("12 V Battery Power", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                        Text(
+                            state.auxPowerW?.let { "%+.0f W (%+.1f A)".format(Locale.US, it, state.auxCurrentA ?: 0.0) } ?: "--",
+                            color = if ((state.auxPowerW ?: 0.0) >= 0.0) CockpitColors.Emerald else CockpitColors.Red,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    ThermalMeterRow(
+                        label = "12 V Battery Temp",
+                        valueText = fmt(t.auxBatteryC, 1, "°C"),
+                        fraction = norm(t.auxBatteryC, -15.0, 55.0),
+                        zoneColor = tempColor(t.auxBatteryC, coldBelow = 5.0, warmAt = 40.0, hotAt = 50.0),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Cabin / Ambient", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                        Text(
+                            "${fmt(t.cabinC, 1, "°C")} / ${fmt(t.ambientC, 1, "°C")}",
+                            color = CockpitColors.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("A/C Compressor Draw", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                        Text(
+                            fmt(state.acKw, 2, "kW"),
+                            color = CockpitColors.Cyan,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            CockpitCard {
+                SectionHeader("Fuel Tank (Anti-Slosh Filtered)", icon = SectionIconKind.FUEL)
+                Spacer(Modifier.height(10.dp))
+                val tankL = state.fuelLevelL
+                val tankCol = when {
+                    tankL == null -> CockpitColors.TextMuted
+                    tankL <= 7.0 -> CockpitColors.Red
+                    tankL <= 12.0 -> CockpitColors.Amber
+                    else -> CockpitColors.Cyan
+                }
+                val gText = if (state.lateralG != null && state.longitudinalG != null) {
+                    " · G %.2f/%.2f".format(Locale.US, state.lateralG, state.longitudinalG)
+                } else {
+                    ""
+                }
+                ThermalMeterRow(
+                    label = if (state.fuelLevelReliable) "Remaining Fuel (Level-locked)" else "Remaining Fuel (Tilt Hold)",
+                    valueText = fmt(tankL, 1, "L"),
+                    fraction = norm(tankL, 0.0, 43.0),
+                    zoneColor = tankCol,
+                    subtitle = "Raw float (7C0 221022): ${fmt(state.fuelLevelRawL, 2, "L")}$gText · Range: ${state.estimatedRangeKm?.let { "~%.0f km".format(Locale.US, it) } ?: "--"}",
+                )
             }
         }
     }
@@ -369,82 +813,90 @@ private fun TripsTab(app: HybridApp, context: Context) {
 
     LaunchedEffect(Unit) { reload() }
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Recorded Trips (${trips.size})", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { scope.launch { reload() } }) {
+            Text("Recorded Trips (${trips.size})", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+            OutlinedButton(onClick = { scope.launch { reload() } }, shape = RoundedCornerShape(999.dp)) {
                 Text("Refresh")
             }
         }
         statusMsg?.let {
             Spacer(Modifier.height(4.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Color(0xFF8A97A3))
+            Text(it, fontSize = 12.sp, color = CockpitColors.Cyan)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         if (trips.isEmpty()) {
-            Text("No trips recorded yet. Live sessions log automatically.", color = Color(0xFF8A97A3))
+            CockpitCard {
+                Text("No trips recorded yet. Live sessions log automatically.", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+            }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(trips, key = { it.id }) { trip ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26), contentColor = Color(0xFFF2F5F7))) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(trip.startedMs))
-                            Text("#${trip.id} · ${trip.source} · $dateStr", fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(4.dp))
-                            val avgStr = trip.avgL100?.let { "%.1f L/100".format(Locale.US, it) } ?: "--"
-                            val regenStr = trip.avgRegenShare?.let { "%.0f%% regen".format(Locale.US, it * 100) } ?: "--"
-                            Text(
-                                "${"%.2f".format(Locale.US, trip.distanceKm)} km · $avgStr · max ${"%.0f".format(Locale.US, trip.maxSpeedKmh)} km/h · " +
-                                    "${"%.1f".format(Locale.US, trip.maxIceKw)} kW · ${trip.brakeEvents} brakes ($regenStr)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFB0BEC5),
-                            )
-                            Text(
-                                "Regen ${formatEnergyText(trip.regenBrakeWh)} · ICE→HV ${formatEnergyText(trip.engineChargeWh)} · " +
-                                    "ICE η ${pctStr(trip.avgIceEffPct)} · Hybrid η ${pctStr(trip.avgHybridEffPct)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF8A97A3),
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(
-                                    onClick = {
-                                        scope.launch {
-                                            val samples = withContext(Dispatchers.IO) { app.tripDatabase.getSamples(trip.id) }
-                                            inspectedTrip = trip to samples
-                                        }
-                                    },
-                                ) { Text("Map") }
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch {
-                                            val file = withContext(Dispatchers.IO) { app.tripDatabase.exportTripCsv(context, trip.id) }
-                                            shareExport(context, file, "text/csv")
-                                            statusMsg = "Exported ${file.name}"
-                                        }
-                                    },
-                                ) { Text("CSV") }
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch {
-                                            val file = withContext(Dispatchers.IO) { app.tripDatabase.exportTripJson(context, trip.id) }
-                                            shareExport(context, file, "application/json")
-                                            statusMsg = "Exported ${file.name}"
-                                        }
-                                    },
-                                ) { Text("JSON") }
-                                TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            withContext(Dispatchers.IO) { app.tripDatabase.deleteTrip(trip.id) }
-                                            reload()
-                                        }
-                                    },
-                                ) { Text("Delete") }
-                            }
+                    CockpitCard {
+                        val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(trip.startedMs))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("#${trip.id} · $dateStr", fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+                            StatusPill(trip.source, CockpitColors.Cyan)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        val avgStr = trip.avgL100?.let { "%.1f L/100km".format(Locale.US, it) } ?: "-- L/100km"
+                        val regenStr = trip.avgRegenShare?.let { "%.0f%% regen".format(Locale.US, it * 100) } ?: "--"
+                        Text(
+                            "${"%.2f".format(Locale.US, trip.distanceKm)} km · $avgStr · max ${"%.0f".format(Locale.US, trip.maxSpeedKmh)} km/h · " +
+                                "${"%.1f".format(Locale.US, trip.maxIceKw)} kW · ${trip.brakeEvents} brakes ($regenStr)",
+                            fontSize = 12.sp,
+                            color = CockpitColors.TextSecondary,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Regen ${formatEnergyText(trip.regenBrakeWh)} · ICE→HV ${formatEnergyText(trip.engineChargeWh)} · " +
+                                "ICE η ${pctStr(trip.avgIceEffPct)} · Hybrid η ${pctStr(trip.avgHybridEffPct)}",
+                            fontSize = 12.sp,
+                            color = CockpitColors.TextMuted,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val samples = withContext(Dispatchers.IO) { app.tripDatabase.getSamples(trip.id) }
+                                        inspectedTrip = trip to samples
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.Cyan, contentColor = CockpitColors.Bg),
+                            ) { Text("Map") }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val file = withContext(Dispatchers.IO) { app.tripDatabase.exportTripCsv(context, trip.id) }
+                                        shareExport(context, file, "text/csv")
+                                        statusMsg = "Exported ${file.name}"
+                                    }
+                                },
+                            ) { Text("CSV") }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val file = withContext(Dispatchers.IO) { app.tripDatabase.exportTripJson(context, trip.id) }
+                                        shareExport(context, file, "application/json")
+                                        statusMsg = "Exported ${file.name}"
+                                    }
+                                },
+                            ) { Text("JSON") }
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { app.tripDatabase.deleteTrip(trip.id) }
+                                        reload()
+                                    }
+                                },
+                            ) { Text("Delete", color = CockpitColors.Red) }
                         }
                     }
                 }
@@ -476,86 +928,91 @@ private fun AdapterTab(
     onReconnect: () -> Unit,
     onStop: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState())) {
-        Text("Telemetry Source", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilterChip(
-                selected = config.source == DataSource.REPLAY,
-                onClick = { onSelectSource(DataSource.REPLAY) },
-                label = { Text("MY2022 Drive Replay") },
-            )
-            FilterChip(
-                selected = config.source == DataSource.SIMULATOR,
-                onClick = { onSelectSource(DataSource.SIMULATOR) },
-                label = { Text("Simulator") },
-            )
-            FilterChip(
-                selected = config.source == DataSource.ADAPTER,
-                onClick = { onSelectSource(DataSource.ADAPTER) },
-                label = { Text("OBD Adapter") },
-            )
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26), contentColor = Color(0xFFF2F5F7)), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Link: ${state.link} (${state.source})", fontWeight = FontWeight.Bold)
-                Text("Throughput: ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · Disabled PIDs: ${state.disabledCommands}", color = Color(0xFFB0BEC5))
-                val adapterLabel = config.deviceName?.let { "$it (${config.deviceAddress})" }
-                    ?: config.deviceAddress
-                    ?: "No adapter selected"
-                Text("Paired Adapter: $adapterLabel", color = Color(0xFFB0BEC5))
-                val gpsStatus = when {
-                    config.source != DataSource.ADAPTER -> "Synthetic route (offline)"
-                    locGranted -> "Enabled (live GPS)"
-                    else -> "Permission needed for live car GPS"
-                }
-                Text("GPS Logging: $gpsStatus", color = Color(0xFFB0BEC5))
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(onClick = onSelectAdapter) {
-                Text(if (btGranted) "Select Adapter" else "Grant Bluetooth Permission")
-            }
-            if (!locGranted) {
-                OutlinedButton(onClick = onRequestLocation) { Text("Grant Location (GPS)") }
-            }
-            OutlinedButton(onClick = onReconnect) { Text("Reconnect") }
-            OutlinedButton(onClick = onStop) { Text("Stop") }
-        }
-
-        if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onRequestNotif) { Text("Allow status notification") }
-        }
-    }
-}
-
-@Composable
-private fun MetricRow(vararg items: Pair<String, String>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((label, value) in items) {
-            MetricCard(label, value, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF181F26), contentColor = Color(0xFFF2F5F7)),
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.padding(10.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF8A97A3))
-            Spacer(Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color(0xFFF2F5F7))
+        Text("Adapter & Data Source", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+
+        CockpitCard {
+            SectionHeader("Telemetry Source")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = config.source == DataSource.REPLAY,
+                    onClick = { onSelectSource(DataSource.REPLAY) },
+                    label = { Text("MY2022 Drive Replay") },
+                )
+                FilterChip(
+                    selected = config.source == DataSource.SIMULATOR,
+                    onClick = { onSelectSource(DataSource.SIMULATOR) },
+                    label = { Text("Simulator") },
+                )
+                FilterChip(
+                    selected = config.source == DataSource.ADAPTER,
+                    onClick = { onSelectSource(DataSource.ADAPTER) },
+                    label = { Text("OBD Adapter") },
+                )
+            }
+        }
+
+        val linkCol = when (state.link) {
+            LinkState.LIVE -> CockpitColors.Emerald
+            LinkState.CONNECTING -> CockpitColors.Amber
+            else -> CockpitColors.Red
+        }
+        CockpitCard(accentBorder = linkCol.copy(alpha = 0.35f)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionHeader("Link Status", modifier = Modifier.weight(1f))
+                StatusPill(state.link.name, linkCol)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(state.source.ifBlank { "Idle" }, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Throughput: ${"%.1f".format(Locale.US, state.requestsPerSecond)} req/s · Disabled PIDs: ${state.disabledCommands}",
+                fontSize = 12.sp,
+                color = CockpitColors.TextSecondary,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            val adapterLabel = config.deviceName?.let { "$it (${config.deviceAddress})" }
+                ?: config.deviceAddress
+                ?: "No adapter selected"
+            Text("Paired Adapter: $adapterLabel", fontSize = 12.sp, color = CockpitColors.TextSecondary)
+            val gpsStatus = when {
+                config.source != DataSource.ADAPTER -> "Synthetic route (offline)"
+                locGranted -> "Enabled (live GPS)"
+                else -> "Permission needed for live car GPS"
+            }
+            Text("GPS Logging: $gpsStatus", fontSize = 12.sp, color = CockpitColors.TextSecondary)
+        }
+
+        CockpitCard {
+            SectionHeader("Controls & Permissions")
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onSelectAdapter,
+                    colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.Cyan, contentColor = CockpitColors.Bg),
+                ) {
+                    Text(if (btGranted) "Select Adapter" else "Grant Bluetooth Permission")
+                }
+                if (!locGranted) {
+                    OutlinedButton(onClick = onRequestLocation) { Text("Grant Location (GPS)") }
+                }
+                OutlinedButton(onClick = onReconnect) { Text("Reconnect") }
+                OutlinedButton(onClick = onStop) { Text("Stop") }
+            }
+            if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = onRequestNotif) { Text("Allow status notification") }
+            }
         }
     }
 }
@@ -569,12 +1026,14 @@ private fun AdapterPickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Bonded Bluetooth Adapters") },
+        containerColor = CockpitColors.Surface,
+        title = { Text("Bonded Bluetooth Adapters", color = CockpitColors.TextPrimary) },
         text = {
             if (devices.isEmpty()) {
                 Text(
                     "No paired Bluetooth devices found.\n\n" +
                         "Plug in the OBDLink LX, press its Connect button, and pair it in Android Bluetooth settings first.",
+                    color = CockpitColors.TextSecondary,
                 )
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -604,6 +1063,19 @@ private fun shareExport(context: Context, file: File, mimeType: String) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Export ${file.name}"))
+}
+
+private fun norm(value: Double?, min: Double, max: Double): Float {
+    if (value == null || max <= min) return 0f
+    return ((value - min) / (max - min)).toFloat().coerceIn(0f, 1f)
+}
+
+private fun tempColor(value: Double?, coldBelow: Double, warmAt: Double, hotAt: Double): Color = when {
+    value == null -> CockpitColors.TextMuted
+    value < coldBelow -> CockpitColors.ColdBlue
+    value >= hotAt -> CockpitColors.Red
+    value >= warmAt -> CockpitColors.Amber
+    else -> CockpitColors.Emerald
 }
 
 private fun fmt(value: Double?, decimals: Int, unit: String): String =

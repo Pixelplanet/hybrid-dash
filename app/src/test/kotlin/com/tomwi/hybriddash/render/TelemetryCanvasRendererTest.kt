@@ -6,8 +6,11 @@ import com.tomwi.hybriddash.core.domain.model.BrakeState
 import com.tomwi.hybriddash.core.domain.model.BsfcBand
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
+import com.tomwi.hybriddash.core.domain.model.PowerFlow
+import com.tomwi.hybriddash.core.domain.model.PowerMode
 import com.tomwi.hybriddash.core.domain.model.Temperatures
 import com.tomwi.hybriddash.core.domain.model.WarmupStage
+import com.tomwi.hybriddash.obd.DriveHeroMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -32,6 +35,20 @@ class TelemetryCanvasRendererTest {
             hvKw = -6.2,
             socPct = 58.0,
             evMode = false,
+            powerFlow = PowerFlow(
+                mode = PowerMode.ICE_CHARGE,
+                totalWheelKw = 18.3,
+                iceToWheelsKw = 18.3,
+                iceToHvKw = 6.2,
+            ),
+            evDistancePct = 54.0,
+            evTimePct = 61.0,
+            estimatedRangeKm = 610.0,
+            fuelLevelL = 31.5,
+            auxPowerW = 25.7,
+            hvBoostVlV = 256.0,
+            hvBoostVhV = 450.0,
+            oilPressureKpa = 240.0,
             bsfcGkWh = 224.0,
             bsfcBand = BsfcBand.OPTIMAL,
             iceThermalEffPct = 37.4,
@@ -80,17 +97,20 @@ class TelemetryCanvasRendererTest {
         for (state in listOf(HybridTelemetryState(), populated)) {
             for ((origin, size) in viewports) {
                 for (view in DashView.entries) {
-                    for (dark in listOf(true, false)) {
-                        renderer.drawInBounds(
-                            canvas = canvas,
-                            left = origin.first,
-                            top = origin.second,
-                            right = size.first,
-                            bottom = size.second,
-                            state = state,
-                            view = view,
-                            dark = dark,
-                        )
+                    for (heroMode in DriveHeroMode.entries) {
+                        for (dark in listOf(true, false)) {
+                            renderer.drawInBounds(
+                                canvas = canvas,
+                                left = origin.first,
+                                top = origin.second,
+                                right = size.first,
+                                bottom = size.second,
+                                state = state,
+                                view = view,
+                                dark = dark,
+                                heroMode = heroMode,
+                            )
+                        }
                     }
                 }
             }

@@ -116,6 +116,18 @@ class TripRecorder(private val db: TripDatabase) {
                             hybridEffPct = state.hybridThermalEffPct,
                             regenBrakeWh = state.regenBrakeWh,
                             engineChargeWh = state.engineChargeWh,
+                            catalystC = state.temps.catalystC,
+                            warmupStage = state.warmup?.name,
+                            fuelLevelL = state.fuelLevelL,
+                            fuelLevelRawL = state.fuelLevelRawL,
+                            fuelReliable = state.fuelLevelReliable,
+                            lateralG = state.lateralG,
+                            longitudinalG = state.longitudinalG,
+                            hvBoostVlV = state.hvBoostVlV,
+                            hvBoostVhV = state.hvBoostVhV,
+                            acKw = state.acKw,
+                            ambientC = state.temps.ambientC,
+                            cabinC = state.temps.cabinC,
                         ),
                     )
                     db.updateTripTotals(

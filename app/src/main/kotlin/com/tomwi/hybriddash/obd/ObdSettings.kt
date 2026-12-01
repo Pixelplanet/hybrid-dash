@@ -14,10 +14,17 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class DataSource { REPLAY, SIMULATOR, ADAPTER }
 
+enum class DriveHeroMode(val label: String) {
+    POWER_FLOW("Power Flow"),
+    ECONOMY("Economy"),
+    EFFICIENCY("Efficiency"),
+}
+
 data class ObdConfig(
     val source: DataSource = DataSource.SIMULATOR,
     val deviceAddress: String? = null,
     val deviceName: String? = null,
+    val driveHeroMode: DriveHeroMode = DriveHeroMode.POWER_FLOW,
 )
 
 data class BondedDevice(val name: String, val address: String)
@@ -59,10 +66,14 @@ class ObdSettings(context: Context) {
         val sourceName = prefs.getString(KEY_SOURCE, DataSource.SIMULATOR.name)
         val source = runCatching { DataSource.valueOf(sourceName ?: DataSource.SIMULATOR.name) }
             .getOrDefault(DataSource.SIMULATOR)
+        val heroName = prefs.getString(KEY_HERO_MODE, DriveHeroMode.POWER_FLOW.name)
+        val heroMode = runCatching { DriveHeroMode.valueOf(heroName ?: DriveHeroMode.POWER_FLOW.name) }
+            .getOrDefault(DriveHeroMode.POWER_FLOW)
         return ObdConfig(
             source = source,
             deviceAddress = prefs.getString(KEY_ADDRESS, null),
             deviceName = prefs.getString(KEY_NAME, null),
+            driveHeroMode = heroMode,
         )
     }
 
@@ -71,13 +82,22 @@ class ObdSettings(context: Context) {
         _config.value = _config.value.copy(source = source)
     }
 
+    fun setDriveHeroMode(mode: DriveHeroMode) {
+        prefs.edit { putString(KEY_HERO_MODE, mode.name) }
+        _config.value = _config.value.copy(driveHeroMode = mode)
+    }
+
     fun selectAdapter(address: String, name: String?) {
         prefs.edit {
             putString(KEY_ADDRESS, address)
             putString(KEY_NAME, name)
             putString(KEY_SOURCE, DataSource.ADAPTER.name)
         }
-        _config.value = ObdConfig(source = DataSource.ADAPTER, deviceAddress = address, deviceName = name)
+        _config.value = _config.value.copy(
+            source = DataSource.ADAPTER,
+            deviceAddress = address,
+            deviceName = name,
+        )
     }
 
     private companion object {
@@ -85,5 +105,6 @@ class ObdSettings(context: Context) {
         const val KEY_SOURCE = "data_source"
         const val KEY_ADDRESS = "adapter_address"
         const val KEY_NAME = "adapter_name"
+        const val KEY_HERO_MODE = "drive_hero_mode"
     }
 }

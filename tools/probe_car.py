@@ -45,7 +45,8 @@ EAX_RE = re.compile(r"^[0-9A-F]{2}$")
 ALLOWED_AT_RE = re.compile(
     r"^(?:ATZ|ATE0|ATL0|ATS0|ATH1|ATSP[06]|ATCAF1|ATAT1|ATST[0-9A-F]{2}|"
     r"ATI|STI|STDI|ATRV|ATDPN|ATSH[0-9A-F]{3}|ATCRA(?:[0-9A-F]{3})?|"
-    r"ATFCSH[0-9A-F]{3}|ATFCSD300000|ATFCSM[01]|ATCEA(?:[0-9A-F]{2})?)$"
+    r"ATFCSH[0-9A-F]{3}|ATFCSD(?:[0-9A-F]{2})?300000|ATFCSM[01]|"
+    r"ATCEA(?:[0-9A-F]{2})?|ATTA[0-9A-F]{2})$"
 )
 
 ELM_ERRORS = (
@@ -540,10 +541,14 @@ class ElmSession:
                     self._reset_bus_state()
                     return False, f"{cmd} returned '{resp}'"
                 self._eax = eax_up
+                if eax_up:
+                    self._at(f"ATTA{eax_up}")
 
             if explicit_fc:
-                if not self._fc_explicit or self._fc_hdr != hdr_up:
-                    fc_cmds = (f"ATFCSH{hdr_up}", "ATFCSD300000", "ATFCSM1")
+                fc_data_cmd = f"ATFCSD{eax_up}300000" if eax_up else "ATFCSD300000"
+                fc_key = f"{hdr_up}|{fc_data_cmd}"
+                if not self._fc_explicit or self._fc_hdr != fc_key:
+                    fc_cmds = (f"ATFCSH{hdr_up}", fc_data_cmd, "ATFCSM1")
                     for cmd in fc_cmds:
                         resp = self._at(cmd)
                         if resp != "OK":
@@ -551,7 +556,7 @@ class ElmSession:
                             self._fc_hdr = None
                             return False, f"{cmd} returned '{resp}'"
                     self._fc_explicit = True
-                    self._fc_hdr = hdr_up
+                    self._fc_hdr = fc_key
             elif self._fc_explicit:
                 resp = self._at("ATFCSM0")
                 if resp != "OK":
@@ -939,6 +944,40 @@ def load_command_set(set_name: str, include_alt_ecu: bool = True) -> list[dict[s
         if missing:
             raise RuntimeError(f"Missing DC-DC PIDs in reference/obdb: {missing}")
         result = baseline_aux + dcdc_cmds
+    elif set_name == "tpms":
+        by_key = {(c["hdr"], c.get("eax") or "", c["service"], c["pid"]): c for c in obdb_cmds}
+        tpms_specs = [
+            ("750", "758", "2A", "21", "10"),
+            ("750", "758", "2A", "21", "11"),
+            ("750", "758", "2A", "21", "12"),
+            ("750", "758", "2A", "21", "13"),
+            ("750", "758", "2A", "21", "14"),
+            ("750", "758", "2A", "21", "15"),
+            ("750", "758", "2A", "21", "16"),
+            ("750", "758", "2A", "21", "30"),
+            ("750", "758", "2A", "22", "1004"),
+            ("750", "758", "2A", "22", "1005"),
+            ("750", "758", "2A", "22", "2021"),
+            ("750", "758", None, "21", "10"),
+            ("750", "758", None, "21", "15"),
+            ("750", "758", None, "21", "30"),
+            ("7C0", "7C8", None, "22", "1005"),
+        ]
+        result = []
+        for hdr, rax, eax, svc, pid in tpms_specs:
+            match = by_key.get((hdr, eax or "", svc, pid))
+            result.append(
+                {
+                    "hdr": hdr,
+                    "rax": rax,
+                    "eax": eax,
+                    "service": svc,
+                    "pid": pid,
+                    "source": match.get("source", "tpms") if match else "tpms",
+                    "fcm1": True if eax else False,
+                    "signals": match.get("signals", []) if match else [],
+                }
+            )
     elif set_name == "all":
         result = list(profile_cmds)
         seen = {(c["hdr"], c.get("eax") or "", c["service"], c["pid"]) for c in result}
@@ -1650,9 +1689,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--set",
         dest="command_set",
-        choices=("profile", "all", "dcdc"),
+        choices=("profile", "all", "dcdc", "tpms"),
         default="profile",
-        help="Command set to probe: profile (default), all (all 3 OBDb files), or dcdc (12V/DC-DC candidates).",
+        help="Command set to probe: profile (default), all (all 3 OBDb files), dcdc (12V/DC-DC), or tpms (750:2A).",
     )
     parser.add_argument("--no-alt-ecu", action="store_true", help="Skip alternate UDS ECU probing (7D2<->7E2, 700<->7E0).")
     parser.add_argument("--out", help="Output JSON (or CSV in --log mode) path.")

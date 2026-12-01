@@ -55,7 +55,9 @@ class FakeElmTransport:
         if command.startswith("ATCEA"):
             self.eax = command[5:] or None
             return "OK\r\r>"
-        if command.startswith("ATFCSH") or command == "ATFCSD300000":
+        if command.startswith("ATTA"):
+            return "OK\r\r>"
+        if command.startswith("ATFCSH") or (command.startswith("ATFCSD") and command.endswith("300000")):
             return "OK\r\r>"
         if command == "ATFCSM1":
             self.fc_explicit = True
@@ -77,7 +79,7 @@ class SafetyTests(unittest.TestCase):
         for svc, pid in (("01", "0C"), ("09", "02"), ("21", "07"), ("22", "10A1")):
             pc.require_read_only(svc, pid)
             self.assertEqual(pc.validate_outgoing_command(svc + pid), svc + pid)
-        for at in ("ATZ", "ATSP6", "ATSP0", "ATSH7D2", "ATCRA7DA", "ATCRA", "ATFCSM1", "ATCEA2A", "ATCEA"):
+        for at in ("ATZ", "ATSP6", "ATSP0", "ATSH7D2", "ATCRA7DA", "ATCRA", "ATFCSM1", "ATFCSD300000", "ATFCSD2A300000", "ATCEA2A", "ATCEA", "ATTA2A"):
             self.assertEqual(pc.validate_outgoing_command(at), at)
 
     def test_rejects_write_session_or_unknown_commands(self) -> None:
@@ -348,6 +350,28 @@ class SessionProtocolTests(unittest.TestCase):
 
         session.probe_command({"hdr": "7E0", "rax": "7E8", "service": "01", "pid": "0C", "signals": []})
         self.assertIn("ATCEA", tr.sent)
+
+    def test_tpms_extended_flow_control_and_command_set(self) -> None:
+        tpms_cmds = pc.load_command_set("tpms", include_alt_ecu=False)
+        self.assertTrue(any(c["hdr"] == "750" and c.get("eax") == "2A" and c["service"] == "21" and c["pid"] == "10" for c in tpms_cmds))
+
+        def handler(tr: FakeElmTransport, cmd: str) -> str:
+            if cmd == "2110" and tr.eax == "2A":
+                if not tr.fc_explicit:
+                    return "NO DATA\r\r>"
+                return "7582A1008611020212223\r7582A2124250000000000\r\r>"
+            return "NO DATA\r\r>"
+
+        tr = FakeElmTransport(handler)
+        session = pc.ElmSession(tr)
+        session.initialize()
+        res = session.probe_command(
+            {"hdr": "750", "rax": "758", "eax": "2A", "service": "21", "pid": "10", "fcm1": True, "signals": []}
+        )
+        self.assertEqual(res["outcome"], "data")
+        self.assertEqual(res["flow_control"], "explicit_rescue")
+        self.assertIn("ATTA2A", tr.sent)
+        self.assertIn("ATFCSD2A300000", tr.sent)
 
     def test_query_spec_parsing_safety_and_execution(self) -> None:
         with self.assertRaises(ValueError):

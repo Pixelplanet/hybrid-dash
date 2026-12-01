@@ -5,11 +5,13 @@ import com.tomwi.hybriddash.core.domain.calculator.BrakeCoachAnalyzer
 import com.tomwi.hybriddash.core.domain.calculator.BsfcCalculator
 import com.tomwi.hybriddash.core.domain.calculator.EfficiencyCalculator
 import com.tomwi.hybriddash.core.domain.calculator.FuelCalculator
+import com.tomwi.hybriddash.core.domain.calculator.FuelLevelFilter
 import com.tomwi.hybriddash.core.domain.calculator.PowerCalculator
 import com.tomwi.hybriddash.core.domain.calculator.WarmupStageDetector
 import com.tomwi.hybriddash.core.domain.model.BrakeState
 import com.tomwi.hybriddash.core.domain.model.BsfcBand
 import com.tomwi.hybriddash.core.domain.model.GpsFix
+import com.tomwi.hybriddash.core.domain.model.PowerMode
 import com.tomwi.hybriddash.core.domain.model.WarmupStage
 import com.tomwi.hybriddash.core.obd.polling.PollStats
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
@@ -151,5 +153,113 @@ class DomainTest {
         val p1 = track.update(82.0, 20_000L)
         assertTrue(p1.latitude != p0.latitude || p1.longitude != p0.longitude)
         assertEquals(82.0 / 1.035, p1.speedKmh!!, 0.05)
+    }
+
+    @Test fun `assembler computes power flow, ev share, fuel range, and 12v power`() {
+        val asm = TelemetryAssembler("Test")
+        val stats = PollStats(requestsPerSecond = 14.0)
+        // 1) Hybrid assist driving (ICE + HV both pushing wheels)
+        for (sec in 0..20) {
+            asm.update(
+                mapOf(
+                    SPEED_KMH to 72.0,
+                    ICE_RPM to 2200.0,
+                    ICE_TORQUE_NM to 110.0, // ~25.3 kW
+                    FUEL_RATE_GS to 1.65,
+                    HV_VOLTAGE to 250.0,
+                    HV_CURRENT to 20.0, // +5.0 kW discharge
+                    FUEL_LEVEL_L to 30.0,
+                    AUX_V to 14.3,
+                    AUX_CURRENT_A to 1.8,
+                    READY_STATE to 1.0,
+                ),
+                nowMs = sec * 1_000L,
+                stats = stats,
+            )
+        }
+        val assist = asm.update(mapOf(SPEED_KMH to 72.0), nowMs = 21_000L, stats = stats)
+        assertEquals(PowerMode.HYBRID_ASSIST, assist.powerFlow.mode)
+        assertTrue(assist.powerFlow.iceToWheelsKw > 20.0)
+        assertEquals(5.0, assist.powerFlow.hvToWheelsKw, 0.1)
+        assertTrue((assist.estimatedRangeKm ?: 0.0) in 250.0..700.0)
+        assertEquals(25.74, assist.auxPowerW!!, 0.2)
+        assertNull(assist.idleDcdcEstW)
+
+        // 2) EV driving builds EV distance & time share
+        for (sec in 22..32) {
+            asm.update(
+                mapOf(
+                    SPEED_KMH to 45.0,
+                    ICE_RPM to 0.0,
+                    ICE_TORQUE_NM to 0.0,
+                    FUEL_RATE_GS to 0.0,
+                    HV_VOLTAGE to 255.0,
+                    HV_CURRENT to 24.0,
+                    ACCEL_PEDAL to 20.0,
+                ),
+                nowMs = sec * 1_000L,
+                stats = stats,
+            )
+        }
+        val evState = asm.update(mapOf(SPEED_KMH to 45.0, ICE_RPM to 0.0), nowMs = 33_000L, stats = stats)
+        assertEquals(PowerMode.EV, evState.powerFlow.mode)
+        assertTrue((evState.evDistancePct ?: 0.0) in 15.0..45.0)
+        assertTrue((evState.evTimePct ?: 0.0) in 20.0..50.0)
+
+        // 3) Parked READY EV estimates idle DC-DC + standby draw
+        val parked = asm.update(
+            mapOf(
+                SPEED_KMH to 0.0,
+                ICE_RPM to 0.0,
+                HV_VOLTAGE to 260.0,
+                HV_CURRENT to 3.0, // 780 W HV draw
+                AC_KW to 0.3, // 300 W A/C -> 480 W idle DC-DC est
+                AUX_V to 14.3,
+                AUX_CURRENT_A to 1.8,
+                READY_STATE to 1.0,
+            ),
+            nowMs = 35_000L,
+            stats = stats,
+        )
+        assertEquals(480.0, parked.idleDcdcEstW!!, 1.0)
+    }
+
+    @Test fun `fuel level filter damps slosh spikes and snaps on sustained parked refuel`() {
+        val filter = FuelLevelFilter()
+        // Initial parked reading settles at 45.0 L
+        assertEquals(45.0, filter.update(45.0, 0.0, 0.0, 0.0, 0L, 1.0)!!, 0.01)
+
+        // While moving at 70 km/h, a sudden -12 L slosh reading should only nudge gently (~0.5 L max)
+        val afterSlosh = filter.update(33.0, 0.01, 70.0, 0.4, 30_000L, 1.0)!!
+        assertTrue("Expected heavy anti-slosh damping, got $afterSlosh", afterSlosh in 44.3..45.0)
+        assertEquals(33.0, filter.lastRawL!!, 0.01)
+
+        // Hard braking ignores float entirely and only subtracts fuel burned
+        val afterHardBrake = filter.update(30.0, 0.02, 50.0, -3.5, 32_000L, 2.0)!!
+        assertEquals(afterSlosh - 0.02, afterHardBrake, 0.001)
+
+        // Sustained parked refuel (+10 L jump held >= 15s) snaps cleanly
+        val fLow = FuelLevelFilter()
+        fLow.update(20.0, 0.0, 0.0, 0.0, 0L, 1.0)
+        assertTrue(fLow.update(35.0, 0.0, 0.0, 0.0, 5_000L, 1.0)!! < 22.0)
+        assertEquals(35.0, fLow.update(35.0, 0.0, 0.0, 0.0, 22_000L, 1.0)!!, 0.01)
+
+        // Tilt / cornering G-sensor gating:
+        // Initial tilted reading (latG=0.14) does not lock; first level reading snaps cleanly,
+        // and subsequent tilted readings are ignored while level readings blend normally.
+        val fTilt = FuelLevelFilter()
+        assertEquals(34.0, fTilt.update(34.0, 0.0, 0.0, 0.0, 0L, 1.0, lateralG = 0.14, longitudinalG = 0.0)!!, 0.01)
+        assertEquals(0, fTilt.levelSampleCount)
+        assertEquals(false, fTilt.lastSampleLevel)
+
+        // First level reading snaps immediately to true level value
+        assertEquals(41.2, fTilt.update(41.2, 0.0, 0.0, 0.0, 2_000L, 2.0, lateralG = 0.0, longitudinalG = 0.02)!!, 0.01)
+        assertEquals(1, fTilt.levelSampleCount)
+        assertEquals(true, fTilt.lastSampleLevel)
+
+        // Cornering sample with |latG| = 0.14 is completely ignored (only fuel burn subtracted)
+        val afterCorner = fTilt.update(32.5, 0.05, 68.0, 0.2, 10_000L, 8.0, lateralG = 0.14, longitudinalG = -0.02)!!
+        assertEquals(41.15, afterCorner, 0.001)
+        assertEquals(false, fTilt.lastSampleLevel)
     }
 }

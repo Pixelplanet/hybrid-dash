@@ -10,6 +10,25 @@ enum class BrakeState { NONE, REGEN, FRICTION }
 /** Colour band of the ICE power bar, by brake specific fuel consumption. */
 enum class BsfcBand { OPTIMAL, GOOD, FAIR, POOR }
 
+enum class PowerMode(val label: String) {
+    IDLE("IDLE"),
+    EV("EV"),
+    HYBRID_ASSIST("HYBRID"),
+    ICE_CHARGE("CHARGE"),
+    ICE_CRUISE("ICE"),
+    REGEN("REGEN"),
+}
+
+/** Quantitative energy-flow split across ICE, HV battery, and wheels (all values in kW >= 0). */
+data class PowerFlow(
+    val mode: PowerMode = PowerMode.IDLE,
+    val totalWheelKw: Double = 0.0,
+    val iceToWheelsKw: Double = 0.0,
+    val iceToHvKw: Double = 0.0,
+    val hvToWheelsKw: Double = 0.0,
+    val wheelsToHvKw: Double = 0.0,
+)
+
 /** One completed braking manoeuvre; [regenShare] is the fraction of braking time spent without friction brakes. */
 data class BrakeEvent(val startSpeedKmh: Double, val durationMs: Long, val regenShare: Double)
 
@@ -18,6 +37,8 @@ data class Temperatures(
     val catalystC: Double? = null,
     val ambientC: Double? = null,
     val oilC: Double? = null,
+    val cabinC: Double? = null,
+    val auxBatteryC: Double? = null,
     val hvMaxC: Double? = null,
     val hvMinC: Double? = null,
     val inverterMotorC: Double? = null,
@@ -52,6 +73,7 @@ data class HybridTelemetryState(
     val hvKw: Double? = null,
     val socPct: Double? = null,
     val evMode: Boolean = false,
+    val powerFlow: PowerFlow = PowerFlow(),
     val fuelRateGs: Double? = null,
     val fuelLph: Double? = null,
     val bsfcGkWh: Double? = null,
@@ -67,6 +89,9 @@ data class HybridTelemetryState(
     val avgL100: Double? = null,
     val tripKm: Double = 0.0,
     val tripFuelL: Double = 0.0,
+    val evDistancePct: Double? = null,
+    val evTimePct: Double? = null,
+    val estimatedRangeKm: Double? = null,
     val warmup: WarmupStage? = null,
     val brake: BrakeState = BrakeState.NONE,
     val brakeHistory: List<BrakeEvent> = emptyList(),
@@ -76,8 +101,18 @@ data class HybridTelemetryState(
     val acKw: Double? = null,
     val auxVolts: Double? = null,
     val auxCurrentA: Double? = null,
+    val auxPowerW: Double? = null,
     val dcdcActive: Boolean? = null,
+    /** Estimated parked DC-DC + inverter standby draw in W when READY, stationary, and ICE off. */
+    val idleDcdcEstW: Double? = null,
+    val hvBoostVlV: Double? = null,
+    val hvBoostVhV: Double? = null,
+    val oilPressureKpa: Double? = null,
     val fuelLevelL: Double? = null,
+    val fuelLevelRawL: Double? = null,
+    val fuelLevelReliable: Boolean = false,
+    val lateralG: Double? = null,
+    val longitudinalG: Double? = null,
     val hvFanPct: Double? = null,
     val temps: Temperatures = Temperatures(),
     val gpsLat: Double? = null,

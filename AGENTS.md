@@ -1,7 +1,7 @@
 # HybridDash
 
 Android telemetry app for a 2022 Toyota Corolla Hybrid 2.0L with an Android Auto dashboard.
-Plan & calibration: `docs/PLAN.md` | Agent handoff: `docs/HANDOFF.md` | Release & car guide: `docs/RELEASE.md`.
+Plan & calibration: `docs/PLAN.md` | Signal overview: `docs/SIGNALS.md` | Agent handoff: `docs/HANDOFF.md` | Release & car guide: `docs/RELEASE.md`.
 
 ## Layout
 - `core/`: pure Kotlin/JVM (OBD profile, protocol, polling, domain, simulator, real-drive replay). No Android imports.
@@ -15,8 +15,9 @@ Plan & calibration: `docs/PLAN.md` | Agent handoff: `docs/HANDOFF.md` | Release 
 - Everything: `./gradlew :core:test :app:testPersonalDebugUnitTest :app:testPublicDebugUnitTest :app:assemblePersonalDebug :app:assemblePublicDebug`
 - Regenerate profile: `python tools/build_profile.py`
 - Laptop probe tests: `python -m unittest discover -s tools -p "test_*.py" -v` (see `docs/LAPTOP_PROBE.md` for running on the car)
-- Emulator: `$LOCALAPPDATA/Android/Sdk/emulator/emulator -avd Medium_Phone_API_36.1 -no-skin`;
+- Emulator: `.\run-emulator.bat` (`tools/run_emulator.ps1`) boots `Medium_Phone_API_36.1` (`-no-skin`), builds `personalDebug`, installs, and opens the app;
   adb is at `$LOCALAPPDATA/Android/Sdk/platform-tools/adb` (not on PATH).
+- Android Auto DHU: `.\run-dhu.bat` (`tools/run_dhu.ps1`) forwards adb port 5277 and launches Desktop Head Unit with Corolla widescreen preset (`-Preset corolla|standard|ultrawide`, `-Install`).
 
 ## Rules
 - The app is read-only on the vehicle bus. Only services 01, 09, 21, 22 (`ObdSafety`). Never add

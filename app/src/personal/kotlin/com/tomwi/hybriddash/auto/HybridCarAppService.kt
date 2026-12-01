@@ -24,8 +24,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tomwi.hybriddash.HybridApp
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.obd.DriveHeroMode
 import com.tomwi.hybriddash.render.DashView
 import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class HybridCarAppService : CarAppService() {
@@ -69,7 +71,11 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
         app.ensureSessionRunning()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                app.repository.state.collect { render(it) }
+                combine(app.repository.state, app.settings.config) { state, cfg ->
+                    state to cfg.driveHeroMode
+                }.collect { (state, mode) ->
+                    render(state, mode)
+                }
             }
         }
     }
@@ -124,7 +130,10 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
         render()
     }
 
-    private fun render(state: HybridTelemetryState = app.repository.state.value) {
+    private fun render(
+        state: HybridTelemetryState = app.repository.state.value,
+        heroMode: DriveHeroMode = app.settings.config.value.driveHeroMode,
+    ) {
         val target = surface?.takeIf { it.isValid } ?: return
         val area = when {
             !stableArea.isEmpty -> stableArea
@@ -134,7 +143,7 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
         if (area.isEmpty) return
         val canvas = target.lockHardwareCanvas()
         try {
-            renderer.draw(canvas, area, state, view, carContext.isDarkMode)
+            renderer.draw(canvas, area, state, view, carContext.isDarkMode, heroMode)
         } finally {
             target.unlockCanvasAndPost(canvas)
         }

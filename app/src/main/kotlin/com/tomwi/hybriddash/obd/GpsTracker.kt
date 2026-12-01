@@ -29,6 +29,7 @@ class GpsTracker(private val context: Context) {
             record(location)
         }
 
+        @Suppress("OVERRIDE_DEPRECATION")
         @Deprecated("Deprecated in Android API 29")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     }
