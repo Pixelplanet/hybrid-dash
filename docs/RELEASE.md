@@ -43,6 +43,8 @@ Outputs:
 
 If `keystore.properties` (and `HYBRIDDASH_KEYSTORE_*` env vars) are absent, Gradle produces unsigned release artifacts (`*-unsigned.apk`) cleanly without failing.
 
+To publish APKs to GitHub Releases for the in-app **Adapter -> App Updates (GitHub)** auto-updater (using `gh` CLI), run `.\publish-release.bat` (defaults to current `versionName` and uploads `app-public-debug.apk` + `app-personal-debug.apk`).
+
 ## 4. Distribute for stock Android Auto (Play Internal App Sharing)
 
 Stock Android Auto rejects sideloaded apps unless installed via Google Play or with Android Auto **Developer Settings -> Unknown Sources** enabled. Using **Google Play Internal App Sharing** avoids Developer Mode:

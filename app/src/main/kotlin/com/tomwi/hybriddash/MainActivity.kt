@@ -40,6 +40,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +62,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -84,6 +86,8 @@ import com.tomwi.hybriddash.ui.CaptureTab
 import com.tomwi.hybriddash.ui.CockpitCard
 import com.tomwi.hybriddash.ui.CockpitColors
 import com.tomwi.hybriddash.ui.CockpitNavIcon
+import com.tomwi.hybriddash.ui.HvBatteryCompactCard
+import com.tomwi.hybriddash.ui.HvBatteryDetailCard
 import com.tomwi.hybriddash.ui.LinearMeterBar
 import com.tomwi.hybriddash.ui.NavIconKind
 import com.tomwi.hybriddash.ui.PowerFlowHeroCard
@@ -94,6 +98,9 @@ import com.tomwi.hybriddash.ui.TabularMetric
 import com.tomwi.hybriddash.ui.ThermalMeterRow
 import com.tomwi.hybriddash.ui.TripInspectorDialog
 import com.tomwi.hybriddash.ui.formatEnergyText
+import com.tomwi.hybriddash.update.AppUpdater
+import com.tomwi.hybriddash.update.ReleaseInfo
+import com.tomwi.hybriddash.update.UpdateCheckResult
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -226,6 +233,7 @@ class MainActivity : ComponentActivity() {
                                 PhoneTab.DASHBOARD -> DashboardTab(
                                     state = state,
                                     onOpenAutoPreview = { showAutoPreview = true },
+                                    onOpenBatteryDetails = { activeTab = PhoneTab.HEALTH },
                                 )
                                 PhoneTab.HEALTH -> HealthTab(state)
                                 PhoneTab.TRIPS -> TripsTab(app, this@MainActivity)
@@ -237,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                     onShareJson = { file -> shareExport(this@MainActivity, file, "application/json") },
                                 )
                                 PhoneTab.ADAPTER -> AdapterTab(
+                                    context = this@MainActivity,
                                     state = state,
                                     config = config,
                                     btGranted = btGranted,
@@ -271,6 +280,7 @@ class MainActivity : ComponentActivity() {
                                     onRequestLocation = { requestNeededPermissions(includeLocation = true) },
                                     onReconnect = { app.restartSession() },
                                     onStop = { app.stopSession() },
+                                    onSaveGithubToken = { tok -> app.settings.setGithubToken(tok) },
                                 )
                             }
                         }
@@ -298,6 +308,7 @@ class MainActivity : ComponentActivity() {
 private fun DashboardTab(
     state: HybridTelemetryState,
     onOpenAutoPreview: () -> Unit,
+    onOpenBatteryDetails: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -596,6 +607,12 @@ private fun DashboardTab(
                 )
             }
         }
+
+        // 6) HV Battery health & power limits summary card (tap for full 10-block / 180-cell view)
+        HvBatteryCompactCard(
+            state = state,
+            onOpenDetails = onOpenBatteryDetails,
+        )
     }
 }
 
@@ -606,6 +623,8 @@ private fun HealthTab(state: HybridTelemetryState) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item { HvBatteryDetailCard(state) }
+
         item {
             CockpitCard {
                 SectionHeader("Engine", icon = SectionIconKind.ENGINE)
@@ -688,42 +707,6 @@ private fun HealthTab(state: HybridTelemetryState) {
             }
         }
 
-        item {
-            CockpitCard {
-                SectionHeader("HV NiMH Battery", icon = SectionIconKind.BATTERY)
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ThermalMeterRow(
-                        label = "Pack Max Temp",
-                        valueText = fmt(t.hvMaxC, 1, "°C"),
-                        fraction = norm(t.hvMaxC, 0.0, 55.0),
-                        zoneColor = tempColor(t.hvMaxC, coldBelow = 10.0, warmAt = 38.0, hotAt = 46.0),
-                    )
-                    ThermalMeterRow(
-                        label = "Pack Min Temp",
-                        valueText = fmt(t.hvMinC, 1, "°C"),
-                        fraction = norm(t.hvMinC, 0.0, 55.0),
-                        zoneColor = tempColor(t.hvMinC, coldBelow = 10.0, warmAt = 38.0, hotAt = 46.0),
-                    )
-                    ThermalMeterRow(
-                        label = "HV Cooling Fan",
-                        valueText = fmt(state.hvFanPct, 0, "%"),
-                        fraction = norm(state.hvFanPct, 0.0, 100.0),
-                        zoneColor = if ((state.hvFanPct ?: 0.0) > 60.0) CockpitColors.Amber else CockpitColors.Cyan,
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("HV Pack V / A", color = CockpitColors.TextSecondary, fontSize = 13.sp)
-                        Text(
-                            "${fmt(state.hvVoltage, 0, "V")} · ${state.hvCurrentA?.let { "%+.1f A".format(Locale.US, it) } ?: "--"}",
-                            color = CockpitColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                }
-            }
-        }
 
         item {
             CockpitCard {
@@ -934,6 +917,7 @@ private fun TripsTab(app: HybridApp, context: Context) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdapterTab(
+    context: Context,
     state: HybridTelemetryState,
     config: ObdConfig,
     btGranted: Boolean,
@@ -945,7 +929,17 @@ private fun AdapterTab(
     onRequestLocation: () -> Unit,
     onReconnect: () -> Unit,
     onStop: () -> Unit,
+    onSaveGithubToken: (String) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var tokenInput by rememberSaveable(config.githubToken) { mutableStateOf(config.githubToken) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadPct by remember { mutableIntStateOf(0) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var downloadedApk by remember { mutableStateOf<File?>(null) }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -1030,6 +1024,125 @@ private fun AdapterTab(
             if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Spacer(Modifier.height(6.dp))
                 TextButton(onClick = onRequestNotif) { Text("Allow status notification") }
+            }
+        }
+
+        CockpitCard {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionHeader("App Updates (GitHub)")
+                StatusPill("v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR})", CockpitColors.Cyan)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Checks github.com/${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME} Releases. " +
+                    "Leave token blank for public releases or enter a read-only GitHub PAT while the repo is private.",
+                color = CockpitColors.TextSecondary,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                label = { Text("GitHub Token (optional, stored locally)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    enabled = !checkingUpdate && !downloadingUpdate,
+                    onClick = {
+                        onSaveGithubToken(tokenInput)
+                        checkingUpdate = true
+                        updateStatus = "Checking GitHub Releases…"
+                        availableRelease = null
+                        downloadedApk = null
+                        scope.launch {
+                            when (
+                                val res = AppUpdater.checkLatestRelease(
+                                    flavor = BuildConfig.FLAVOR,
+                                    currentVersion = BuildConfig.VERSION_NAME,
+                                    githubToken = tokenInput,
+                                )
+                            ) {
+                                is UpdateCheckResult.UpdateAvailable -> {
+                                    availableRelease = res.release
+                                    val asset = res.release.asset
+                                    updateStatus = if (asset != null) {
+                                        val mb = asset.sizeBytes / (1024.0 * 1024.0)
+                                        "New version ${res.release.tag} ready (${asset.name}, %.1f MB)".format(Locale.US, mb)
+                                    } else {
+                                        "Release ${res.release.tag} found, but no ${BuildConfig.FLAVOR} APK asset attached."
+                                    }
+                                }
+                                is UpdateCheckResult.UpToDate -> {
+                                    updateStatus = "Up to date (latest: ${res.latestTag})"
+                                }
+                                is UpdateCheckResult.Error -> {
+                                    updateStatus = "Update check failed: ${res.message}"
+                                }
+                            }
+                            checkingUpdate = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CockpitColors.Cyan, contentColor = CockpitColors.Bg),
+                ) {
+                    Text(if (checkingUpdate) "Checking…" else "Check for Update")
+                }
+
+                val assetToInstall = availableRelease?.asset
+                if (assetToInstall != null) {
+                    OutlinedButton(
+                        enabled = !downloadingUpdate && !checkingUpdate,
+                        onClick = {
+                            onSaveGithubToken(tokenInput)
+                            downloadingUpdate = true
+                            downloadPct = 0
+                            scope.launch {
+                                try {
+                                    val cached = downloadedApk?.takeIf { it.exists() && it.length() > 0L }
+                                    val apkFile = cached ?: AppUpdater.downloadApk(
+                                        context = context,
+                                        asset = assetToInstall,
+                                        githubToken = tokenInput,
+                                        onProgress = { pct -> downloadPct = pct },
+                                    )
+                                    downloadedApk = apkFile
+                                    val launched = AppUpdater.launchApkInstaller(context, apkFile)
+                                    updateStatus = if (launched) {
+                                        "Installer opened for ${assetToInstall.name}."
+                                    } else {
+                                        "Allow 'Install unknown apps' for HybridDash in Android Settings, then tap Install again."
+                                    }
+                                } catch (t: Throwable) {
+                                    updateStatus = "Download failed: ${t.message ?: t::class.java.simpleName}"
+                                } finally {
+                                    downloadingUpdate = false
+                                }
+                            }
+                        },
+                    ) {
+                        Text(
+                            when {
+                                downloadingUpdate -> "Downloading $downloadPct%…"
+                                downloadedApk != null -> "Install APK"
+                                else -> "Download & Install"
+                            },
+                        )
+                    }
+                }
+            }
+            if (downloadingUpdate) {
+                Spacer(Modifier.height(8.dp))
+                LinearMeterBar(fraction = downloadPct / 100f, color = CockpitColors.Cyan)
+            }
+            updateStatus?.let { msg ->
+                Spacer(Modifier.height(8.dp))
+                Text(msg, color = CockpitColors.TextSecondary, fontSize = 12.sp)
             }
         }
     }

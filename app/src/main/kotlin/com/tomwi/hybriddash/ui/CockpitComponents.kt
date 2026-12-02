@@ -617,7 +617,7 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(flow.mode.label, modeColor)
                 Text(
                     text = if (flow.mode == PowerMode.IDLE && state.iceKw == null && state.hvKw == null) {
@@ -630,6 +630,11 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
                     fontWeight = FontWeight.Bold,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                 )
+                if (state.hvBattery.dischargeLimited) {
+                    StatusPill("DISCHARGE LIMIT", CockpitColors.Amber)
+                } else if (state.hvBattery.chargeLimited) {
+                    StatusPill("REGEN LIMIT", CockpitColors.Amber)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 state.warmup?.let { w ->
@@ -758,11 +763,12 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
                     )
                 }
 
-                if (hvActive) {
+                if (hvActive || state.hvBattery.dischargeLimited || state.hvBattery.chargeLimited) {
                     val hvHaloR = halfNodePx * 1.38f
+                    val haloCol = if (state.hvBattery.dischargeLimited || state.hvBattery.chargeLimited) CockpitColors.Amber else hvColor
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(hvColor.copy(alpha = 0.26f), Color.Transparent),
+                            colors = listOf(haloCol.copy(alpha = 0.28f), Color.Transparent),
                             center = hvCenter,
                             radius = hvHaloR,
                         ),
@@ -912,6 +918,18 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
         }
 
         Spacer(Modifier.height(8.dp))
+
+        HvPowerLimitEnvelope(
+            hvKw = state.hvKw,
+            winKw = state.hvBattery.maxChargeKw,
+            woutKw = state.hvBattery.maxDischargeKw,
+            dischargeLimited = state.hvBattery.dischargeLimited,
+            chargeLimited = state.hvBattery.chargeLimited,
+        )
+
+        if (state.hvBattery.maxChargeKw != null || state.hvBattery.maxDischargeKw != null) {
+            Spacer(Modifier.height(8.dp))
+        }
 
         // Compact Brake Coach footer bar (all power & SOC values live on the Power Flow graphic above)
         val brakeCol = when (state.brake) {

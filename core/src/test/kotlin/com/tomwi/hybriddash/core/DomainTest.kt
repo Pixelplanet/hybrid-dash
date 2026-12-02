@@ -18,6 +18,7 @@ import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.SignalRole.*
 import com.tomwi.hybriddash.core.obd.sim.SyntheticGpsTrack
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -261,5 +262,45 @@ class DomainTest {
         val afterCorner = fTilt.update(32.5, 0.05, 68.0, 0.2, 10_000L, 8.0, lateralG = 0.14, longitudinalG = -0.02)!!
         assertEquals(41.15, afterCorner, 0.001)
         assertEquals(false, fTilt.lastSampleLevel)
+    }
+
+    @Test fun `assembler builds 10-block HV battery health and detects Win and Wout power limits`() {
+        val assembler = TelemetryAssembler("test")
+        val vals = mutableMapOf(
+            SignalRole.HV_VOLTAGE to 260.0,
+            SignalRole.HV_CURRENT to 50.0, // +13.0 kW (>= 85% of +14.7 kW Wout -> dischargeLimited)
+            SignalRole.HV_SOC to 55.0,
+            SignalRole.HV_WIN_KW to -26.55,
+            SignalRole.HV_WOUT_KW to 14.70,
+            SignalRole.HV_INTAKE_C to 7.77,
+            SignalRole.HV_BLK_MIN_IDX to 4.0,
+            SignalRole.HV_BLK_MAX_IDX to 9.0,
+            SignalRole.HV_BLK_MIN_V to 17.250,
+            SignalRole.HV_BLK_MAX_V to 17.369,
+            SignalRole.HV_BLK_V_1 to 17.319, SignalRole.HV_BLK_V_2 to 17.289,
+            SignalRole.HV_BLK_V_3 to 34.600, SignalRole.HV_BLK_V_4 to 34.650, SignalRole.HV_BLK_V_5 to 34.500,
+            SignalRole.HV_BLK_V_6 to 34.700, SignalRole.HV_BLK_V_7 to 34.600,
+            SignalRole.HV_BLK_V_8 to 17.269, SignalRole.HV_BLK_V_9 to 17.319, SignalRole.HV_BLK_V_10 to 17.369,
+            SignalRole.HV_BLK_R_1 to 23.0, SignalRole.HV_BLK_R_2 to 22.0, SignalRole.HV_BLK_R_3 to 22.0,
+            SignalRole.HV_BLK_R_4 to 22.0, SignalRole.HV_BLK_R_5 to 22.0, SignalRole.HV_BLK_R_6 to 22.0,
+            SignalRole.HV_BLK_R_7 to 22.0, SignalRole.HV_BLK_R_8 to 22.0, SignalRole.HV_BLK_R_9 to 23.0,
+            SignalRole.HV_BLK_R_10 to 23.0,
+        )
+        val dischargeState = assembler.update(vals, 1_000L, PollStats())
+        val hb = dischargeState.hvBattery
+        assertEquals(10, hb.blocks.size)
+        assertEquals(180, hb.totalCells)
+        assertEquals(5, hb.minBlockIndex)
+        assertEquals(10, hb.maxBlockIndex)
+        assertEquals(0.119, hb.deltaV!!, 0.005)
+        assertEquals(23.0, hb.maxResistanceMOhm!!, 0.01)
+        assertEquals(7.77, hb.intakeAirC!!, 0.01)
+        assertTrue(hb.dischargeLimited)
+        assertFalse(hb.chargeLimited)
+
+        vals[SignalRole.HV_CURRENT] = -95.0 // -24.7 kW (<= 85% of -26.55 kW Win -> chargeLimited)
+        val regenState = assembler.update(vals, 2_000L, PollStats())
+        assertFalse(regenState.hvBattery.dischargeLimited)
+        assertTrue(regenState.hvBattery.chargeLimited)
     }
 }

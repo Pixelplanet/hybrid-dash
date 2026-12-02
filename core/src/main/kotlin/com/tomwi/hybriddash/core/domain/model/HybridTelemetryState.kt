@@ -32,6 +32,35 @@ data class PowerFlow(
 /** One completed braking manoeuvre; [regenShare] is the fraction of braking time spent without friction brakes. */
 data class BrakeEvent(val startSpeedKmh: Double, val durationMs: Long, val regenShare: Double)
 
+data class HvBatteryBlock(
+    val index: Int,
+    val cellCount: Int,
+    val voltageV: Double,
+    val perCellV: Double,
+    val normalized12CellV: Double,
+    val resistanceMOhm: Double? = null,
+)
+
+data class HvBatteryHealth(
+    val blocks: List<HvBatteryBlock> = emptyList(),
+    val totalCells: Int = 180,
+    val minBlockIndex: Int? = null,
+    val maxBlockIndex: Int? = null,
+    val minNorm12CellV: Double? = null,
+    val maxNorm12CellV: Double? = null,
+    val deltaV: Double? = null,
+    val avgResistanceMOhm: Double? = null,
+    val maxResistanceMOhm: Double? = null,
+    val maxChargeKw: Double? = null,
+    val maxDischargeKw: Double? = null,
+    val intakeAirC: Double? = null,
+    val packTemp1C: Double? = null,
+    val packTemp2C: Double? = null,
+    val packTemp3C: Double? = null,
+    val dischargeLimited: Boolean = false,
+    val chargeLimited: Boolean = false,
+)
+
 data class Temperatures(
     val coolantC: Double? = null,
     val catalystC: Double? = null,
@@ -39,6 +68,7 @@ data class Temperatures(
     val oilC: Double? = null,
     val cabinC: Double? = null,
     val auxBatteryC: Double? = null,
+    val hvIntakeC: Double? = null,
     val hvMaxC: Double? = null,
     val hvMinC: Double? = null,
     val inverterMotorC: Double? = null,
@@ -114,6 +144,7 @@ data class HybridTelemetryState(
     val lateralG: Double? = null,
     val longitudinalG: Double? = null,
     val hvFanPct: Double? = null,
+    val hvBattery: HvBatteryHealth = HvBatteryHealth(),
     val temps: Temperatures = Temperatures(),
     val gpsLat: Double? = null,
     val gpsLon: Double? = null,

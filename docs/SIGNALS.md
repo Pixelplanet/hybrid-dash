@@ -44,7 +44,12 @@ Verified against real captures on VIN `SB1Z53BE00E096108` (2022 Toyota Corolla H
 | `7DF -> 7E8` | `01 46` | `AMBIENT_C` | `°C` (`-3..+13`) | Outside air temperature |
 | `7DF -> 7E8` | `01 63` | `ICE_TORQUE_REF_NM` | `Nm` (`238` on M20A-FXS) | Engine reference torque for `01 62` scaling |
 | `7D2 -> 7DA` | `22 1814` | `HV_TEMP_1_C..3_C` | `°C` (`1.9..19.0`) | 3 NiMH HV battery pack thermistors |
+| `7D2 -> 7DA` | `22 180B` | `HV_INTAKE_C` | `°C` (`7.8`) | HV battery pack intake air temperature thermistor |
 | `7D2 -> 7DA` | `22 1802` | `HV_FAN_PCT` | `%` (`0..100`) | HV battery cooling blower speed |
+| `7D2 -> 7DA` | `22 1807` | `HV_WIN_KW`, `HV_WOUT_KW` | `kW` (`-26.6`, `+14.7` @ `8 °C`) | HV pack charge (`Win`) and discharge (`Wout`) power limits |
+| `7D2 -> 7DA` | `22 1809` | `HV_BLK_V_1..10` | `V` (`17.27–17.37` / `34.50–34.70`) | All 10 NiMH block voltages (5×12-cell + 5×24-cell = 180 cells total) |
+| `7D2 -> 7DA` | `22 180A` | `HV_BLK_MIN_IDX`, `MAX_IDX`, `MIN_V`, `MAX_V` | idx `1..10`, normalized 12c `V` | Lowest/highest block indices and normalized min/max voltages (`ΔV`) |
+| `7D2 -> 7DA` | `22 1813` | `HV_BLK_R_1..10` | `mΩ` (`22..23`) | Internal resistance for each of the 10 HV battery blocks |
 | `7D2 -> 7DA` | `22 10A4` | `INV_GEN_C` | `°C` | Generator (MG1) inverter temperature |
 | `7D2 -> 7DA` | `22 10A5` | `INV_MOTOR_C` | `°C` | Traction motor (MG2) inverter temperature |
 | `7D2 -> 7DA` | `22 10A7` | `BOOST_CONV_C` | `°C` | HV boost converter upper temperature |
@@ -90,6 +95,17 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
 - **Engine Internals (`700`):** electric water pump RPM (`22 1043` / `2827`), radiator fan duty (`22 1046`), high/low fuel rail pressure (`22 1F6D`, `22 10CD`), knock feedback & learned knock (`22 105C`), per-cylinder misfires (`22 10A5`, `22 10A7`), VVT-iE intake/exhaust angles (`22 106F`, `1071`, `1087`, `1088`), injector pulse (`22 1018`), DPF/GPF diff pressure (`22 1F7A`), `CATEMP12` (`22 1F3E`), ECU internal temp (`22 105E`).
 - **Climate (`7C4`):** A/C compressor actual/target RPM (`21 49`, `21 4A`), blower speed level (`21 3C`), evaporator fin thermistor (`21 4B`), air mix/outlet/inlet servo positions (`21 41`, `21 43`, `21 44`).
 - **Hybrid / Battery / Vehicle (`7D2`):** odometer (`22 1FA6`, `22 0103`), shift position (`22 1061`), HV SOC min/max window (`22 106C`), 12 V battery capacity & lifetime Ah in/out + READY hours (`22 15E5`, `22 15E8`), voltage before SMR (`22 107E`), key cycle counter (`22 0102`), dual accel pedal sensors (`22 1F49`, `22 1F4A`).
+- **HV Battery Pack Health & Cell Blocks (`7D2`, verified 2026-12-02 in `reference/captures/capture-missing_pids-20261202-161215.json`):**
+  - `22 1809`: 10 NiMH block voltages (`raw × 5 / 4096` V; 5×12-cell blocks `17.27–17.37 V` + 5×24-cell blocks `34.50–34.70 V` = 180 cells total, sum `259.61 V`).
+  - `22 180A`: Block summary (`count=10`, `min_idx=4` [Block 5], `max_idx=9` [Block 10], normalized 12-cell `min_v=17.250 V`, `max_v=17.369 V`, `ΔV=0.120 V`).
+  - `22 1813`: 10 block internal resistances (`1 mΩ/LSB`, observed `22–23 mΩ` across all 10 blocks).
+  - `22 180B`: HV battery intake air temperature (`7.77 °C`, same 16-bit formula as `22 1814`).
+  - `22 1807`: HV battery charge/discharge power limits (`Win` / `Wout`, `(raw - 32768) × 0.01 kW`, observed `-26.55 kW` / `+14.70 kW` at `8 °C`).
+  - `22 181D`: HV battery pack current (`(raw - 32768) × 0.01 A`, observed `-11.80 A`, matching `01 9A`).
+- **TPMS (`750:2A -> 758`, framing verified 2026-12-02):**
+  - Requires extended addressing `ATCEA2A` + `ATTA2A` (ECU echoes byte 0 = `2A`, ignoring `F1`).
+  - Sensor IDs: `21 10` (`09E09062`), `21 11` (`09E0E73E`), `21 12` (`09E0E6CF`), `21 13` (`00000000` unmounted/spare).
+  - Live data frames: `21 16` (5 tire temperatures, multi-frame `5` bytes) and `21 30` (5 tire pressures, multi-frame `5` bytes) — returned `0000000000` while parked/sleeping; capture right after driving to verify non-zero pressure/temp scaling.
 
 ---
 
@@ -98,14 +114,13 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
 - **Confirmed unsupported on MY2022:**
   - Physical Mode 01 (`7E0`/`7E2`) → `NO DATA` (use `7DF`)
   - MY2025 DC-DC converter PIDs (`7D2 22 111C..111F`) → NRC `0x31`
-  - `747` HV battery ECU (`22 182E`, `22 1814`) → `NO DATA` (battery temps are on `7D2 22 1814`)
+  - `747` HV battery ECU (`22 182E`, `22 1814`, `22 1819`) → `NO DATA`, and `7E3` → `NO DATA` (HV battery data lives on `7D2`)
+  - `7D2 22 1819` / `22 182E` / `22 1829` / `22 182A` → NRC `0x31`; `7D2 21 81/82/95` → NRC `0x11` (pack blocks & resistances use **`7D2 22 1809` / `180A` / `1813`**)
+  - `750:2A` Mode `22` (`1004`, `1005`, `2021`) → NRC `0x11` (TPMS ECU is Mode `21` only; `21 14`/`21 15` → NRC `0x12`)
+  - `7C0 22 1020` / `1023..102A` → NRC `0x31`, `7DF 01 2F` → `NO DATA` (`7C0 22 1022` + `FuelLevelFilter` is the sole fuel tank PID)
   - `7B0 21 07` wheel cylinder pressure → NRC `0x12` (replaced by `7B0 21 A3`)
-  - `7D2 22 1829` / `182A` → NRC `0x31`; `7E0 21 49` / `700 22 F19D` → unsupported
-- **Open investigation — TPMS (`Tire Assistant` works on same adapter):**
-  - Previous probe sent `ATFCSD300000` (missing `2A` extended-address prefix) and lacked `21 10` / `21 13`.
-  - Next test (in-app **Capture -> TPMS Discovery** or `probe_car.py --set tpms`): `ATSH750`, `ATCEA2A`, `ATTA2A`, `ATFCSH750`, **`ATFCSD2A300000`**, `ATFCSM1`, `ATCRA758` probing `2110`, `2113`, `2115`, `2116`, `2130`, `221004`, `221005`, `222021`.
-- **Open investigation — HV battery per-block / cell voltages & internal resistance:**
-  - `747` is absent (`NO DATA`) on MY2022, while `7D2` answers `22 1802` (fan) and `22 1814` (3 HV thermistors). `7D2 22 180B` / `1819` / `182E` and adjacent `22 1800..1834` (plus `7E3`) have not been swept yet on this car.
-  - Queued in-app under **Capture -> HV Battery Cells (7D2)** and **Missing PIDs Hunt**.
+  - `7E0 21 49` / `700 22 F19D` → unsupported
+- **Open calibration — TPMS live rolling scaling (`750:2A 21 16` / `21 30`):**
+  - Framing & IDs are solved; next parked capture immediately *after* driving (> 25 km/h to wake wheel sensors) will confirm the exact `kPa`/`bar` and `°C` scaling multipliers for `21 30` and `21 16`.
 - **Open calibration — Cold start (`< 40 °C` coolant):**
   - Prior drives started at `50–57 °C`. Capture a cold morning start to verify `S1a`/`S1b`/`S2` transitions in `WarmupStageDetector.kt`.

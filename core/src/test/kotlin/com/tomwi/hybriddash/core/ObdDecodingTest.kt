@@ -76,6 +76,27 @@ class ObdDecodingTest {
         assertEquals(-56.251, decode("7D2.2215F7", "7DA056215F74667", SignalRole.AUX_CURRENT_A)!!, 0.01)
         assertEquals(1.0, decode("7D2.221076", "7DA056210760F03", SignalRole.READY_STATE)!!, 0.01)
         assertEquals(0.0, decode("7D2.221076", "7DA056210760F02", SignalRole.READY_STATE)!!, 0.01)
+
+        // Newly verified MY2022 HV battery health PIDs from real capture 2026-12-02
+        assertEquals(-26.55, decode("7D2.221807", "7DA0762180775A185BE", SignalRole.HV_WIN_KW)!!, 0.02)
+        assertEquals(14.70, decode("7D2.221807", "7DA0762180775A185BE", SignalRole.HV_WOUT_KW)!!, 0.02)
+        assertEquals(7.77, decode("7D2.22180B", "7DA0562180B39C5", SignalRole.HV_INTAKE_C)!!, 0.02)
+
+        val blk1809 = "7DA1017621809376C37\r7DA21536EB86EE16E66\r7DA226F0A6EB8374337\r7DA236C379500000000"
+        assertEquals(17.319, decode("7D2.221809", blk1809, SignalRole.HV_BLK_V_1)!!, 0.01)
+        assertEquals(34.500, decode("7D2.221809", blk1809, SignalRole.HV_BLK_V_5)!!, 0.01)
+        assertEquals(17.369, decode("7D2.221809", blk1809, SignalRole.HV_BLK_V_10)!!, 0.01)
+
+        val sum180A = "7DA100A62180A0A0409\r7DA2137333795000000"
+        assertEquals(4.0, decode("7D2.22180A", sum180A, SignalRole.HV_BLK_MIN_IDX)!!, 0.01)
+        assertEquals(9.0, decode("7D2.22180A", sum180A, SignalRole.HV_BLK_MAX_IDX)!!, 0.01)
+        assertEquals(17.250, decode("7D2.22180A", sum180A, SignalRole.HV_BLK_MIN_V)!!, 0.01)
+        assertEquals(17.369, decode("7D2.22180A", sum180A, SignalRole.HV_BLK_MAX_V)!!, 0.01)
+
+        val res1813 = "7DA100D621813171616\r7DA2116161616161717"
+        assertEquals(23.0, decode("7D2.221813", res1813, SignalRole.HV_BLK_R_1)!!, 0.01)
+        assertEquals(22.0, decode("7D2.221813", res1813, SignalRole.HV_BLK_R_5)!!, 0.01)
+        assertEquals(23.0, decode("7D2.221813", res1813, SignalRole.HV_BLK_R_10)!!, 0.01)
     }
 
     @Test fun `client hardens protocol fallback, 7DF filter clearing, and explicit flow control`() = runTest {

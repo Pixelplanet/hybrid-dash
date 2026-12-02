@@ -14,15 +14,15 @@ import kotlinx.serialization.json.Json
 enum class ProbePreset(val title: String, val subtitle: String) {
     MISSING_PIDS(
         "Missing PIDs Hunt",
-        "TPMS (750:2A), HV battery cells/blocks (7D2 18xx), cluster fuel PIDs (7C0), 12V/DC-DC & cold-start temps",
+        "TPMS Mode 21 sweep (750:2A 2101..213F), extra 7D2 battery registers, 12V/DC-DC & cold-start temps",
     ),
     HV_BATTERY_CELLS(
-        "HV Battery Cells (7D2)",
-        "Probes 7D2 22 1800..1834 (incl. 180B, 1819, 182E) & 7E3 for NiMH block/cell voltages and resistance",
+        "HV Battery Pack (7D2)",
+        "Probes verified & candidate 7D2 18xx pack/cell/resistance/SOC-window registers",
     ),
     TPMS_DISCOVERY(
-        "TPMS Discovery (750 2A)",
-        "Probes 750/758 (raw ATCAF0 + F1/2A + ATFCSM1) and alt ECUs across 2110..2130 & 221004..2021",
+        "TPMS Full Mode 21 Sweep",
+        "Probes 750:2A (ATCEA2A + ATTA2A + ATFCSM1) across 2101..213F to catch 4th ID & live kPa/C scaling",
     ),
     DCDC_SNAPSHOT(
         "12V / DC-DC Snapshot",
@@ -98,12 +98,16 @@ object ObdProbeRunner {
         ProbePreset.MISSING_PIDS -> buildList {
             addAll(buildTpmsDiscoveryRequests())
             addAll(buildHvBatteryCellRequests())
-            // Cluster fuel level / damped gauge candidates around verified 7C0 221022
-            for (pid in listOf("1020", "1021", "1022", "1023", "1024", "1025", "1026", "1027", "1028", "1029", "102A")) {
-                add(ProbeRequest(hdr = "7C0", rax = "7C8", service = "22", pid = pid, label = "Cluster Fuel Candidate 7C0 22$pid"))
+            // Remaining powertrain / chassis candidates worth correlating under cold start or driving
+            for ((hdr, rax, svc, pid, label) in listOf(
+                listOf("7D2", "7DA", "22", "1061", "Gear / Shift Position 7D2 221061"),
+                listOf("700", "708", "22", "105C", "Knock Feedback 700 22105C"),
+                listOf("700", "708", "22", "10A5", "Cylinder Misfires A 700 2210A5"),
+                listOf("700", "708", "22", "10A7", "Cylinder Misfires B 700 2210A7"),
+                listOf("7B0", "7B8", "21", "47", "Tilt G-Sensor Context 7B0 2147"),
+            )) {
+                add(ProbeRequest(hdr = hdr, rax = rax, service = svc, pid = pid, label = label))
             }
-            add(ProbeRequest(hdr = "7DF", rax = "7E8", service = "01", pid = "2F", label = "Mode 01 Fuel Tank Level 012F"))
-            add(ProbeRequest(hdr = "7B0", rax = "7B8", service = "21", pid = "47", label = "Tilt G-Sensor Context 7B0 2147"))
             addAll(buildDcdcSnapshotRequests(profile))
             // Cold-start & thermal baseline
             val byKey = profile.commands.associateBy { it.key }
@@ -133,111 +137,72 @@ object ObdProbeRunner {
     }
 
     private fun buildHvBatteryCellRequests(): List<ProbeRequest> = buildList {
-        // Known OBDb 747 HV battery DIDs targeted at 7D2 (NiMH controller on MY2022)
-        val priority7d2 = listOf(
-            "180B" to "HV Batt Intake Air Temp 7D2 22180B",
-            "1819" to "HV Batt Block Voltages 7D2 221819",
-            "182E" to "HV Batt Cell Voltages 7D2 22182E",
+        val batteryDids = listOf(
+            "1809" to "HV 10 Block Voltages 7D2 221809",
+            "180A" to "HV Block Min/Max Summary 7D2 22180A",
+            "1813" to "HV 10 Block Resistances 7D2 221813",
+            "180B" to "HV Intake Air Temp 7D2 22180B",
+            "1807" to "HV Power Limits Win/Wout 7D2 221807",
+            "1802" to "HV Cooling Fan 7D2 221802",
+            "1814" to "HV Pack Thermistors 7D2 221814",
+            "181D" to "HV Pack Current 7D2 22181D",
+            // Undecoded answering 7D2 battery registers from 2026-12-02 capture (re-sample across SOC/temps)
+            "1800" to "HV Unknown Block 1800 (32B)",
+            "1805" to "HV Unknown SOH/DeltaSOC 1805",
+            "1817" to "HV Unknown Register 1817",
+            "1828" to "HV Sub-Pack Voltages 1828",
+            "180D" to "HV Flag 180D",
+            "180F" to "HV Flag 180F",
+            "181F" to "HV Flag 181F",
+            "106C" to "HV SOC Min/Max Window 7D2 22106C",
         )
-        val covered = hashSetOf("180B", "1819", "182E", "1829", "182A")
-        for ((pid, label) in priority7d2) {
+        for ((pid, label) in batteryDids) {
             add(ProbeRequest(hdr = "7D2", rax = "7DA", service = "22", pid = pid, label = label, fcm1Hint = true))
-        }
-        // Adjacent 7D2 22 1800..1834 range (skipping already-listed and confirmed-NRC 1829/182A)
-        for (did in 0x1800..0x1834) {
-            val pid = "%04X".format(Locale.US, did)
-            if (pid !in covered) {
-                add(ProbeRequest(hdr = "7D2", rax = "7DA", service = "22", pid = pid, label = "HV Battery Candidate 7D2 22$pid", fcm1Hint = true))
-            }
-        }
-        // Mode 21 sanity checks on 7D2 and classic Toyota HV Battery ECU 7E3
-        for (pid in listOf("81", "82", "95")) {
-            add(ProbeRequest(hdr = "7D2", rax = "7DA", service = "21", pid = pid, label = "HV Battery Mode21 7D2 21$pid", fcm1Hint = true))
-        }
-        for ((svc, pid) in listOf(
-            "22" to "1814", "22" to "1819", "22" to "182E",
-            "21" to "81", "21" to "82", "21" to "87", "21" to "95",
-        )) {
-            add(ProbeRequest(hdr = "7E3", rax = "7EB", service = svc, pid = pid, label = "HV ECU 7E3 $svc$pid", fcm1Hint = true))
         }
     }
 
     private fun buildTpmsDiscoveryRequests(): List<ProbeRequest> = buildList {
-        val extPids = listOf(
-            "21" to "10",
-            "21" to "11",
-            "21" to "12",
-            "21" to "13",
-            "21" to "14",
-            "21" to "15",
-            "21" to "16",
-            "21" to "30",
-            "22" to "1004",
-            "22" to "1005",
-            "22" to "2021",
+        // Priority verified MY2022 750:2A Mode 21 PIDs (requires ATTA2A!)
+        val priority = listOf(
+            "30" to "TPMS Tire Pressures (5B)",
+            "16" to "TPMS Tire Temps (5B)",
+            "10" to "TPMS Sensor ID 1",
+            "11" to "TPMS Sensor ID 2",
+            "12" to "TPMS Sensor ID 3",
+            "13" to "TPMS Sensor ID 4 / Spare",
         )
-        // 1) Raw ATCAF0 8-byte ISO-TP peek with open ATCRA so exact replying CAN ID & byte 0 are captured verbatim
-        for ((svc, pid) in extPids) {
-            add(
-                ProbeRequest(
-                    hdr = "750",
-                    rax = "*",
-                    eax = "2A",
-                    service = svc,
-                    pid = pid,
-                    label = "TPMS Raw 750:2A $svc$pid",
-                    rawCaf0 = true,
-                ),
-            )
-        }
-        // 2) Formatted ATCEA2A with explicit ATTA F1 and 2A plus ATFCSM1 rescue
-        for ((svc, pid) in extPids) {
-            add(
-                ProbeRequest(
-                    hdr = "750",
-                    rax = "758",
-                    eax = "2A",
-                    testerAddr = "F1",
-                    service = svc,
-                    pid = pid,
-                    label = "TPMS 750:2A(TA=F1) $svc$pid",
-                    fcm1Hint = true,
-                ),
-            )
+        val seen = HashSet<String>()
+        for ((pid, label) in priority) {
+            seen += pid
             add(
                 ProbeRequest(
                     hdr = "750",
                     rax = "758",
                     eax = "2A",
                     testerAddr = "2A",
-                    service = svc,
+                    service = "21",
                     pid = pid,
-                    label = "TPMS 750:2A(TA=2A) $svc$pid",
+                    label = label,
                     fcm1Hint = true,
                 ),
             )
         }
-        // 3) Alternate TPMS ECUs / sub-addresses seen on Toyota platforms
-        for ((svc, pid) in listOf("21" to "10", "21" to "30", "22" to "1005")) {
-            add(
-                ProbeRequest(
-                    hdr = "750",
-                    rax = "*",
-                    eax = "2C",
-                    service = svc,
-                    pid = pid,
-                    label = "TPMS Raw 750:2C $svc$pid",
-                    rawCaf0 = true,
-                ),
-            )
-            for ((hdr, rax) in listOf(
-                "750" to "758",
-                "751" to "759",
-                "752" to "75A",
-                "754" to "75C",
-                "770" to "778",
-            )) {
-                add(ProbeRequest(hdr = hdr, rax = rax, service = svc, pid = pid, label = "TPMS $hdr->$rax $svc$pid"))
+        // Full 750:2A Mode 21 sweep 2101..213F (fast ~25ms/query on ATCEA2A+ATTA2A; finds any remaining ID/warning PIDs)
+        for (pidNum in 0x01..0x3F) {
+            val pid = "%02X".format(Locale.US, pidNum)
+            if (pid !in seen) {
+                add(
+                    ProbeRequest(
+                        hdr = "750",
+                        rax = "758",
+                        eax = "2A",
+                        testerAddr = "2A",
+                        service = "21",
+                        pid = pid,
+                        label = "TPMS Mode 21 Sweep 21$pid",
+                        fcm1Hint = true,
+                    ),
+                )
             }
         }
     }

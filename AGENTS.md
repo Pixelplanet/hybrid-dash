@@ -18,6 +18,7 @@ Plan & calibration: `docs/PLAN.md` | Signal overview: `docs/SIGNALS.md` | Agent 
 - Emulator: `.\run-emulator.bat` (`tools/run_emulator.ps1`) boots `Medium_Phone_API_36.1` (`-no-skin`), builds `personalDebug`, installs, and opens the app;
   adb is at `$LOCALAPPDATA/Android/Sdk/platform-tools/adb` (not on PATH).
 - Android Auto DHU: `.\run-dhu.bat` (`tools/run_dhu.ps1`) forwards adb port 5277 and launches Desktop Head Unit with Corolla widescreen preset (`-Preset corolla|standard|ultrawide`, `-Install`).
+- Publish APK release: `.\publish-release.bat` (`tools/publish_release.ps1`) builds APKs and publishes a GitHub Release for the in-app updater (`Adapter -> App Updates`).
 
 ## Rules
 - The app is read-only on the vehicle bus. Only services 01, 09, 21, 22 (`ObdSafety`). Never add

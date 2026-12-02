@@ -9,6 +9,8 @@ import com.tomwi.hybriddash.core.domain.calculator.PowerCalculator
 import com.tomwi.hybriddash.core.domain.calculator.WarmupStageDetector
 import com.tomwi.hybriddash.core.domain.model.BrakeState
 import com.tomwi.hybriddash.core.domain.model.GpsFix
+import com.tomwi.hybriddash.core.domain.model.HvBatteryBlock
+import com.tomwi.hybriddash.core.domain.model.HvBatteryHealth
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.domain.model.PowerFlow
@@ -193,7 +195,67 @@ class TelemetryAssembler(
             null
         }
 
-        val hvTemps = listOfNotNull(get(HV_TEMP_1_C), get(HV_TEMP_2_C), get(HV_TEMP_3_C))
+        val hvTemp1 = get(HV_TEMP_1_C)
+        val hvTemp2 = get(HV_TEMP_2_C)
+        val hvTemp3 = get(HV_TEMP_3_C)
+        val hvIntake = get(HV_INTAKE_C)
+        val hvTemps = listOfNotNull(hvTemp1, hvTemp2, hvTemp3)
+
+        val blkVoltageRoles = listOf(
+            HV_BLK_V_1, HV_BLK_V_2, HV_BLK_V_3, HV_BLK_V_4, HV_BLK_V_5,
+            HV_BLK_V_6, HV_BLK_V_7, HV_BLK_V_8, HV_BLK_V_9, HV_BLK_V_10,
+        )
+        val blkResistRoles = listOf(
+            HV_BLK_R_1, HV_BLK_R_2, HV_BLK_R_3, HV_BLK_R_4, HV_BLK_R_5,
+            HV_BLK_R_6, HV_BLK_R_7, HV_BLK_R_8, HV_BLK_R_9, HV_BLK_R_10,
+        )
+        val blocks = blkVoltageRoles.mapIndexedNotNull { idx, vRole ->
+            val v = get(vRole) ?: return@mapIndexedNotNull null
+            val cells = if (v > 25.0) 24 else 12
+            val perCell = v / cells
+            HvBatteryBlock(
+                index = idx + 1,
+                cellCount = cells,
+                voltageV = v,
+                perCellV = perCell,
+                normalized12CellV = perCell * 12.0,
+                resistanceMOhm = get(blkResistRoles[idx]),
+            )
+        }
+        val resistances = blkResistRoles.mapNotNull(::get)
+        val totalCells = if (blocks.isNotEmpty()) blocks.sumOf { it.cellCount } else 180
+        val minNormV = get(HV_BLK_MIN_V) ?: blocks.minOfOrNull { it.normalized12CellV }
+        val maxNormV = get(HV_BLK_MAX_V) ?: blocks.maxOfOrNull { it.normalized12CellV }
+        val deltaV = if (minNormV != null && maxNormV != null) (maxNormV - minNormV).coerceAtLeast(0.0) else null
+        val minBlkIdx = get(HV_BLK_MIN_IDX)?.let { it.toInt() + 1 }
+            ?: blocks.minByOrNull { it.normalized12CellV }?.index
+        val maxBlkIdx = get(HV_BLK_MAX_IDX)?.let { it.toInt() + 1 }
+            ?: blocks.maxByOrNull { it.normalized12CellV }?.index
+        val winKw = get(HV_WIN_KW)
+        val woutKw = get(HV_WOUT_KW)
+        val dischargeLimited = hvKw != null && woutKw != null && woutKw > 0.5 && hvKw >= woutKw * 0.85
+        val chargeLimited = hvKw != null && winKw != null && winKw < -0.5 && hvKw <= winKw * 0.85
+
+        val hvBatteryHealth = HvBatteryHealth(
+            blocks = blocks,
+            totalCells = totalCells,
+            minBlockIndex = minBlkIdx,
+            maxBlockIndex = maxBlkIdx,
+            minNorm12CellV = minNormV,
+            maxNorm12CellV = maxNormV,
+            deltaV = deltaV,
+            avgResistanceMOhm = if (resistances.isNotEmpty()) resistances.average() else null,
+            maxResistanceMOhm = resistances.maxOrNull(),
+            maxChargeKw = winKw,
+            maxDischargeKw = woutKw,
+            intakeAirC = hvIntake,
+            packTemp1C = hvTemp1,
+            packTemp2C = hvTemp2,
+            packTemp3C = hvTemp3,
+            dischargeLimited = dischargeLimited,
+            chargeLimited = chargeLimited,
+        )
+
         return HybridTelemetryState(
             link = LinkState.LIVE,
             source = source,
@@ -248,6 +310,7 @@ class TelemetryAssembler(
             lateralG = latG,
             longitudinalG = lngG,
             hvFanPct = get(HV_FAN_PCT),
+            hvBattery = hvBatteryHealth,
             temps = Temperatures(
                 coolantC = coolant,
                 catalystC = get(CATALYST_C),
@@ -255,6 +318,7 @@ class TelemetryAssembler(
                 oilC = get(OIL_C),
                 cabinC = get(CABIN_C),
                 auxBatteryC = get(AUX_TEMP_C),
+                hvIntakeC = hvIntake,
                 hvMaxC = hvTemps.maxOrNull() ?: get(HV_TEMP_MAX_C),
                 hvMinC = hvTemps.minOrNull() ?: get(HV_TEMP_MIN_C),
                 inverterMotorC = get(INV_MOTOR_C),

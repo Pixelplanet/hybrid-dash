@@ -144,22 +144,24 @@ class ObdProbeRunnerTest {
         assertTrue(sent.last() == "ATCAF1")
     }
 
-    @Test fun `missing pids and hv battery cell presets include TPMS cell block fuel dcdc and thermal queries within read-only safety`() {
+    @Test fun `missing pids and hv battery presets sweep TPMS mode 21 and 7D2 battery DIDs within read-only safety`() {
         val profile = VehicleProfile.load()
         val reqs = ObdProbeRunner.buildPresetRequests(ProbePreset.MISSING_PIDS, profile)
         val cellReqs = ObdProbeRunner.buildPresetRequests(ProbePreset.HV_BATTERY_CELLS, profile)
-        assertTrue(reqs.any { it.hdr == "750" && it.eax == "2A" && it.rawCaf0 })
-        assertTrue(reqs.any { it.hdr == "750" && it.eax == "2A" && it.testerAddr == "F1" })
-        assertTrue(reqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1819" })
-        assertTrue(reqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "182E" })
-        assertTrue(reqs.any { it.hdr == "7C0" && it.service == "22" && it.pid == "1022" })
+        val tpmsReqs = ObdProbeRunner.buildPresetRequests(ProbePreset.TPMS_DISCOVERY, profile)
+        assertTrue(reqs.any { it.hdr == "750" && it.eax == "2A" && it.testerAddr == "2A" && it.service == "21" && it.pid == "30" })
+        assertTrue(tpmsReqs.any { it.hdr == "750" && it.eax == "2A" && it.testerAddr == "2A" && it.service == "21" && it.pid == "01" })
+        assertTrue(tpmsReqs.any { it.hdr == "750" && it.eax == "2A" && it.testerAddr == "2A" && it.service == "21" && it.pid == "3F" })
+        assertTrue(reqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1809" })
+        assertTrue(reqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1813" })
         assertTrue(reqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "15F7" })
         assertTrue(reqs.any { it.hdr == "7DF" && it.service == "01" && it.pid == "05" })
+        assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1807" })
+        assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1809" })
+        assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1813" })
         assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "180B" })
-        assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1819" })
-        assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "182E" })
-        assertTrue(cellReqs.any { it.hdr == "7E3" && it.service == "22" && it.pid == "1819" })
-        (reqs + cellReqs).forEach { r ->
+        assertTrue(cellReqs.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1805" })
+        (reqs + cellReqs + tpmsReqs).forEach { r ->
             com.tomwi.hybriddash.core.obd.protocol.ObdSafety.requireReadOnly(r.service, r.pid)
         }
     }

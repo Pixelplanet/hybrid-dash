@@ -128,6 +128,12 @@ class TripRecorder(private val db: TripDatabase) {
                             acKw = state.acKw,
                             ambientC = state.temps.ambientC,
                             cabinC = state.temps.cabinC,
+                            hvWinKw = state.hvBattery.maxChargeKw,
+                            hvWoutKw = state.hvBattery.maxDischargeKw,
+                            hvDeltaV = state.hvBattery.deltaV,
+                            hvMaxRMOhm = state.hvBattery.maxResistanceMOhm,
+                            hvIntakeC = state.hvBattery.intakeAirC,
+                            hvFanPct = state.hvFanPct,
                         ),
                     )
                     db.updateTripTotals(

@@ -116,6 +116,127 @@ SPEC = [
      "Confirmed torque/Nm-scale (0 to -175.38, ~3x MG2_TQ), not kW. Alternate for 7B0 21 48."),
 ]
 
+# Verified directly on owner's MY2022 Corolla Hybrid (SB1Z53BE00E096108, capture 2026-12-02)
+# where OBDb either lacked the DID or targeted absent ECU 747.
+CUSTOM_COMMANDS = [
+    {
+        "hdr": "7D2",
+        "rax": "7DA",
+        "cmd": {"22": "1807"},
+        "tier": "medium",
+        "confidence": "verified_2022",
+        "enabled": True,
+        "source": "Owner-MY2022-Capture",
+        "note": "HV battery charge (Win) and discharge (Wout) power limits in kW.",
+        "signals": [
+            {
+                "id": "MY22_HV_WIN_KW",
+                "name": "HV battery charge power limit (Win)",
+                "fmt": {"bix": 0, "len": 16, "mul": 0.01, "div": 1, "add": -327.68, "unit": "kW"},
+                "role": "HV_WIN_KW",
+            },
+            {
+                "id": "MY22_HV_WOUT_KW",
+                "name": "HV battery discharge power limit (Wout)",
+                "fmt": {"bix": 16, "len": 16, "mul": 0.01, "div": 1, "add": -327.68, "unit": "kW"},
+                "role": "HV_WOUT_KW",
+            },
+        ],
+    },
+    {
+        "hdr": "7D2",
+        "rax": "7DA",
+        "cmd": {"22": "180B"},
+        "tier": "slow",
+        "confidence": "verified_2022",
+        "enabled": True,
+        "source": "Owner-MY2022-Capture",
+        "note": "HV battery intake air temperature on 7D2.",
+        "signals": [
+            {
+                "id": "MY22_HV_INTAKE_C",
+                "name": "HV battery intake air temperature",
+                "fmt": {"bix": 0, "len": 16, "mul": 19531, "div": 5000000, "add": -50, "unit": "celsius"},
+                "role": "HV_INTAKE_C",
+            },
+        ],
+    },
+    {
+        "hdr": "7D2",
+        "rax": "7DA",
+        "cmd": {"22": "1809"},
+        "tier": "slow",
+        "confidence": "verified_2022",
+        "enabled": True,
+        "source": "Owner-MY2022-Capture",
+        "note": "10 NiMH HV battery block voltages (5x12-cell + 5x24-cell = 180 cells).",
+        "signals": [
+            {
+                "id": f"MY22_HV_BLK_V_{i}",
+                "name": f"HV battery block {i} voltage",
+                "fmt": {"bix": (i - 1) * 16, "len": 16, "mul": 5, "div": 4096, "add": 0, "unit": "volts"},
+                "role": f"HV_BLK_V_{i}",
+            }
+            for i in range(1, 11)
+        ],
+    },
+    {
+        "hdr": "7D2",
+        "rax": "7DA",
+        "cmd": {"22": "180A"},
+        "tier": "slow",
+        "confidence": "verified_2022",
+        "enabled": True,
+        "source": "Owner-MY2022-Capture",
+        "note": "HV battery block min/max index and normalized 12-cell min/max voltages.",
+        "signals": [
+            {
+                "id": "MY22_HV_BLK_MIN_IDX",
+                "name": "HV battery weakest block index (0-based)",
+                "fmt": {"bix": 8, "len": 8, "mul": 1, "div": 1, "add": 0, "unit": ""},
+                "role": "HV_BLK_MIN_IDX",
+            },
+            {
+                "id": "MY22_HV_BLK_MAX_IDX",
+                "name": "HV battery strongest block index (0-based)",
+                "fmt": {"bix": 16, "len": 8, "mul": 1, "div": 1, "add": 0, "unit": ""},
+                "role": "HV_BLK_MAX_IDX",
+            },
+            {
+                "id": "MY22_HV_BLK_MIN_V",
+                "name": "HV battery normalized min block voltage",
+                "fmt": {"bix": 24, "len": 16, "mul": 5, "div": 4096, "add": 0, "unit": "volts"},
+                "role": "HV_BLK_MIN_V",
+            },
+            {
+                "id": "MY22_HV_BLK_MAX_V",
+                "name": "HV battery normalized max block voltage",
+                "fmt": {"bix": 40, "len": 16, "mul": 5, "div": 4096, "add": 0, "unit": "volts"},
+                "role": "HV_BLK_MAX_V",
+            },
+        ],
+    },
+    {
+        "hdr": "7D2",
+        "rax": "7DA",
+        "cmd": {"22": "1813"},
+        "tier": "slow",
+        "confidence": "verified_2022",
+        "enabled": True,
+        "source": "Owner-MY2022-Capture",
+        "note": "10 NiMH HV battery block internal resistances (mOhm).",
+        "signals": [
+            {
+                "id": f"MY22_HV_BLK_R_{i}",
+                "name": f"HV battery block {i} internal resistance",
+                "fmt": {"bix": (i - 1) * 8, "len": 8, "mul": 1, "div": 1, "add": 0, "unit": "mOhm"},
+                "role": f"HV_BLK_R_{i}",
+            }
+            for i in range(1, 11)
+        ],
+    },
+]
+
 
 def main():
     sets = {n: json.loads((REF / f"{n}.json").read_text(encoding="utf-8"))["commands"] for n in (SAE, COROLLA, UX)}
@@ -146,6 +267,7 @@ def main():
             cmd["note"] = note
         cmd["signals"] = signals
         commands.append(cmd)
+    commands.extend(CUSTOM_COMMANDS)
     profile = {
         "id": "corolla_2022_20l",
         "name": "Toyota Corolla Hybrid 2.0L (E210, M20A-FXS) MY2022",

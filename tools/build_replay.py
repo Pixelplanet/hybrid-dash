@@ -12,7 +12,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROFILE_PATH = ROOT / "core" / "src" / "main" / "resources" / "profiles" / "corolla_2022_20l.json"
 RAW_LOG_PATH = ROOT / "reference" / "captures" / "log-20261126-191131.raw.jsonl"
+SEED_CAPTURES = [
+    ROOT / "reference" / "captures" / "capture-missing_pids-20261202-161215.json",
+]
 OUT_PATH = ROOT / "core" / "src" / "main" / "resources" / "replays" / "corolla_2022_drive.jsonl"
+
+
+def load_capture_seeds(profile_keys: set[str]) -> dict[str, str]:
+    seeds: dict[str, str] = {}
+    for path in SEED_CAPTURES:
+        if not path.exists():
+            continue
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        for entry in doc.get("entries", []):
+            if entry.get("outcome") != "data":
+                continue
+            key = f"{entry.get('hdr')}.{entry.get('service')}{entry.get('pid')}"
+            data_hex = entry.get("dataHex")
+            if key in profile_keys and data_hex and key not in seeds:
+                seeds[key] = data_hex.upper()
+    return seeds
 
 
 def main() -> None:
@@ -26,9 +45,10 @@ def main() -> None:
         if cmd.get("enabled", True):
             enabled_keys.add(key)
 
+    capture_seeds = load_capture_seeds(profile_keys)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     seen_keys: set[str] = set()
-    out_lines: list[str] = []
+    frames: list[tuple[float, dict[str, str]]] = []
     first_t: float | None = None
     last_t = 0.0
 
@@ -46,8 +66,18 @@ def main() -> None:
             filtered = {k: v for k, v in entry.get("d", {}).items() if k in profile_keys}
             if filtered:
                 seen_keys.update(filtered.keys())
-                out_lines.append(json.dumps({"t": t_rel, "d": filtered}, separators=(",", ":")))
+                frames.append((t_rel, filtered))
 
+    missing_at_first = sorted(enabled_keys - seen_keys)
+    seeded: list[str] = []
+    if frames and missing_at_first:
+        for key in missing_at_first:
+            if key in capture_seeds:
+                frames[0][1][key] = capture_seeds[key]
+                seen_keys.add(key)
+                seeded.append(key)
+
+    out_lines = [json.dumps({"t": t_rel, "d": data}, separators=(",", ":")) for t_rel, data in frames]
     OUT_PATH.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
     missing_enabled = sorted(enabled_keys - seen_keys)
     size_kb = OUT_PATH.stat().st_size / 1024.0
@@ -55,6 +85,8 @@ def main() -> None:
         f"wrote {OUT_PATH.name}: {len(out_lines)} frames, {last_t:.1f}s duration, "
         f"{len(seen_keys)}/{len(profile_keys)} profile commands covered, {size_kb:.1f} KB"
     )
+    if seeded:
+        print(f"seeded missing keys from capture: {seeded}")
     if missing_enabled:
         print(f"WARNING missing enabled profile commands: {missing_enabled}")
 

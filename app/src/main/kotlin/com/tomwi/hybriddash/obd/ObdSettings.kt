@@ -25,6 +25,7 @@ data class ObdConfig(
     val deviceAddress: String? = null,
     val deviceName: String? = null,
     val driveHeroMode: DriveHeroMode = DriveHeroMode.POWER_FLOW,
+    val githubToken: String = "",
 )
 
 data class BondedDevice(val name: String, val address: String)
@@ -83,6 +84,7 @@ class ObdSettings(context: Context) {
             deviceAddress = address,
             deviceName = prefs.getString(KEY_NAME, null),
             driveHeroMode = heroMode,
+            githubToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty(),
         )
     }
 
@@ -94,6 +96,12 @@ class ObdSettings(context: Context) {
     fun setDriveHeroMode(mode: DriveHeroMode) {
         prefs.edit { putString(KEY_HERO_MODE, mode.name) }
         _config.value = _config.value.copy(driveHeroMode = mode)
+    }
+
+    fun setGithubToken(token: String) {
+        val clean = token.trim()
+        prefs.edit { putString(KEY_GITHUB_TOKEN, clean) }
+        _config.value = _config.value.copy(githubToken = clean)
     }
 
     fun selectAdapter(address: String, name: String?) {
@@ -115,5 +123,6 @@ class ObdSettings(context: Context) {
         const val KEY_ADDRESS = "adapter_address"
         const val KEY_NAME = "adapter_name"
         const val KEY_HERO_MODE = "drive_hero_mode"
+        const val KEY_GITHUB_TOKEN = "github_release_token"
     }
 }

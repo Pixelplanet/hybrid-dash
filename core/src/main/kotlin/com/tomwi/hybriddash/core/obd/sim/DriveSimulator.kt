@@ -96,36 +96,67 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
     }
 
     /** Current value of every signal role the car could report. */
-    fun values(): Map<SignalRole, Double> = mapOf(
-        ICE_RPM to rpm, SPEED_KMH to kmh, ICE_TORQUE_PCT to torque / TORQUE_REF_NM * 100, ICE_TORQUE_REF_NM to TORQUE_REF_NM,
-        ICE_TORQUE_NM to torque, FUEL_RATE_GS to fuelGs, MAF_GS to fuelGs * 14.7,
-        HV_VOLTAGE to volts, HV_CURRENT to amps, HV_SOC to soc, ACCEL_PEDAL to pedal,
-        MG2_RPM to kmh * 72, MG2_TORQUE_NM to hvKw * 0.9 * 9549 / maxOf(kmh * 72, 300.0),
-        BRAKE_PRESSURE_V to (0.5 + frictionN / 1500).coerceAtMost(4.5),
-        BRAKE_SLA_MA to if (frictionN > 50) 55.0 else 0.0,
-        BRAKE_SLR_MA to when {
-            frictionN > 50 -> 127.0
-            regenN > 10 -> 35.0
-            else -> 0.0
-        },
-        REGEN_TORQUE_NM to regenN * 0.32,
-        REGEN_COOPERATION to if (regenN > 10) 1.0 else 0.0,
-        STOP_LIGHT to if (stopLight) 1.0 else 0.0,
-        LATERAL_G to 0.0,
-        LONGITUDINAL_G to lastAccelG,
-        COOLANT_C to coolant, CATALYST_C to catalyst, AMBIENT_C to ambientC, OIL_C to coolant - 3,
-        OIL_PRESSURE_KPA to if (iceOn) 180.0 + rpm * 0.04 else 0.0,
-        CABIN_C to 21.5,
-        HV_TEMP_MAX_C to hvTemp + 1, HV_TEMP_MIN_C to hvTemp - 1,
-        HV_TEMP_1_C to hvTemp - 0.5, HV_TEMP_2_C to hvTemp + 1.0, HV_TEMP_3_C to hvTemp - 1.0,
-        HV_FAN_PCT to if (hvTemp > 35) 30.0 else 0.0,
-        INV_GEN_C to inverter - 2, INV_MOTOR_C to inverter, BOOST_CONV_C to inverter - 4, INV_COOLANT_C to inverter - 8,
-        TRANSAXLE_OIL_C to inverter + 5,
-        HV_BOOST_VL_V to volts,
-        HV_BOOST_VH_V to (if (abs(hvKw) > 10.0) 580.0 else 400.0),
-        AC_KW to 0.4, AUX_V to 14.3, AUX_CURRENT_A to 1.8, AUX_TEMP_C to ambientC + 2.0,
-        READY_STATE to 1.0, FUEL_LEVEL_L to 31.5,
-    )
+    fun values(): Map<SignalRole, Double> {
+        val base12 = (volts / 15.0) // 180 total cells = 15 x 12-cell units across 10 blocks
+        val offsets12 = doubleArrayOf(0.01, -0.02, 0.00, 0.03, -0.06, 0.05, -0.01, -0.03, 0.01, 0.02)
+        val is24 = booleanArrayOf(false, false, true, true, true, true, true, false, false, false)
+        val norm12s = DoubleArray(10) { i -> base12 + offsets12[i] }
+        val minIdx = norm12s.indices.minByOrNull { norm12s[it] } ?: 4
+        val maxIdx = norm12s.indices.maxByOrNull { norm12s[it] } ?: 5
+        val tempScale = ((hvTemp - 0.0) / 20.0).coerceIn(0.45, 1.0)
+        val winLimit = -(28.0 * tempScale * ((85.0 - soc) / 30.0).coerceIn(0.35, 1.0))
+        val woutLimit = 27.0 * tempScale * ((soc - 25.0) / 30.0).coerceIn(0.35, 1.0)
+
+        return mapOf(
+            ICE_RPM to rpm, SPEED_KMH to kmh, ICE_TORQUE_PCT to torque / TORQUE_REF_NM * 100, ICE_TORQUE_REF_NM to TORQUE_REF_NM,
+            ICE_TORQUE_NM to torque, FUEL_RATE_GS to fuelGs, MAF_GS to fuelGs * 14.7,
+            HV_VOLTAGE to volts, HV_CURRENT to amps, HV_SOC to soc, ACCEL_PEDAL to pedal,
+            MG2_RPM to kmh * 72, MG2_TORQUE_NM to hvKw * 0.9 * 9549 / maxOf(kmh * 72, 300.0),
+            BRAKE_PRESSURE_V to (0.5 + frictionN / 1500).coerceAtMost(4.5),
+            BRAKE_SLA_MA to if (frictionN > 50) 55.0 else 0.0,
+            BRAKE_SLR_MA to when {
+                frictionN > 50 -> 127.0
+                regenN > 10 -> 35.0
+                else -> 0.0
+            },
+            REGEN_TORQUE_NM to regenN * 0.32,
+            REGEN_COOPERATION to if (regenN > 10) 1.0 else 0.0,
+            STOP_LIGHT to if (stopLight) 1.0 else 0.0,
+            LATERAL_G to 0.0,
+            LONGITUDINAL_G to lastAccelG,
+            COOLANT_C to coolant, CATALYST_C to catalyst, AMBIENT_C to ambientC, OIL_C to coolant - 3,
+            OIL_PRESSURE_KPA to if (iceOn) 180.0 + rpm * 0.04 else 0.0,
+            CABIN_C to 21.5,
+            HV_TEMP_MAX_C to hvTemp + 1, HV_TEMP_MIN_C to hvTemp - 1,
+            HV_TEMP_1_C to hvTemp - 0.5, HV_TEMP_2_C to hvTemp + 1.0, HV_TEMP_3_C to hvTemp - 1.0,
+            HV_INTAKE_C to hvTemp - 1.5,
+            HV_FAN_PCT to if (hvTemp > 35) 30.0 else 0.0,
+            HV_WIN_KW to winLimit,
+            HV_WOUT_KW to woutLimit,
+            HV_BLK_MIN_IDX to minIdx.toDouble(),
+            HV_BLK_MAX_IDX to maxIdx.toDouble(),
+            HV_BLK_MIN_V to norm12s[minIdx],
+            HV_BLK_MAX_V to norm12s[maxIdx],
+            HV_BLK_V_1 to norm12s[0] * (if (is24[0]) 2.0 else 1.0),
+            HV_BLK_V_2 to norm12s[1] * (if (is24[1]) 2.0 else 1.0),
+            HV_BLK_V_3 to norm12s[2] * (if (is24[2]) 2.0 else 1.0),
+            HV_BLK_V_4 to norm12s[3] * (if (is24[3]) 2.0 else 1.0),
+            HV_BLK_V_5 to norm12s[4] * (if (is24[4]) 2.0 else 1.0),
+            HV_BLK_V_6 to norm12s[5] * (if (is24[5]) 2.0 else 1.0),
+            HV_BLK_V_7 to norm12s[6] * (if (is24[6]) 2.0 else 1.0),
+            HV_BLK_V_8 to norm12s[7] * (if (is24[7]) 2.0 else 1.0),
+            HV_BLK_V_9 to norm12s[8] * (if (is24[8]) 2.0 else 1.0),
+            HV_BLK_V_10 to norm12s[9] * (if (is24[9]) 2.0 else 1.0),
+            HV_BLK_R_1 to 23.0, HV_BLK_R_2 to 22.0, HV_BLK_R_3 to 22.0, HV_BLK_R_4 to 22.0, HV_BLK_R_5 to 23.0,
+            HV_BLK_R_6 to 22.0, HV_BLK_R_7 to 22.0, HV_BLK_R_8 to 22.0, HV_BLK_R_9 to 23.0, HV_BLK_R_10 to 23.0,
+            INV_GEN_C to inverter - 2, INV_MOTOR_C to inverter, BOOST_CONV_C to inverter - 4, INV_COOLANT_C to inverter - 8,
+            TRANSAXLE_OIL_C to inverter + 5,
+            HV_BOOST_VL_V to volts,
+            HV_BOOST_VH_V to (if (abs(hvKw) > 10.0) 580.0 else 400.0),
+            AC_KW to 0.4, AUX_V to 14.3, AUX_CURRENT_A to 1.8, AUX_TEMP_C to ambientC + 2.0,
+            READY_STATE to 1.0, FUEL_LEVEL_L to 31.5,
+        )
+    }
 
     private companion object {
         const val MASS_KG = 1500.0
