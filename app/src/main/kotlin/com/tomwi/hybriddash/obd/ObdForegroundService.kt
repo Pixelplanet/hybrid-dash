@@ -53,44 +53,31 @@ class ObdForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val app = application as HybridApp
+        val cfg = app.settings.config.value
+        val hasBt = hasBluetoothConnectPermission(this)
+        val hasLoc = hasLocationPermission(this)
+        val startedAsForeground = intent?.getBooleanExtra(EXTRA_STARTED_AS_FOREGROUND, false) == true
+        val fgTypes = resolveForegroundTypes(cfg.source, hasBt, hasLoc)
+
+        // Pair any startForegroundService() call with startForeground() before any early stop/return.
+        if (startedAsForeground || (fgTypes != 0 && intent?.action != ACTION_STOP)) {
+            promoteToForeground(app, fgTypes)
+        }
+
         if (intent?.action == ACTION_STOP) {
             stopSessionAndSelf()
             return START_NOT_STICKY
         }
 
-        val app = application as HybridApp
-        val cfg = app.settings.config.value
+        if (!canStartAdapterSession(cfg.source, hasBt, cfg.deviceAddress)) {
+            val label = if (!hasBt) "Bluetooth permission required" else "No OBD adapter selected"
+            app.repository.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = label))
+            stopSessionAndSelf()
+            return START_NOT_STICKY
+        }
+
         val restart = intent?.getBooleanExtra(EXTRA_RESTART, false) == true
-        val hasBt = hasBluetoothConnectPermission(this)
-        val hasLoc = hasLocationPermission(this)
-
-        if (cfg.source == DataSource.ADAPTER) {
-            if (!hasBt || cfg.deviceAddress.isNullOrBlank()) {
-                val label = when {
-                    !hasBt -> "Bluetooth permission required"
-                    else -> "No OBD adapter selected"
-                }
-                app.repository.publish(HybridTelemetryState(link = LinkState.ERROR, source = label))
-                stopSessionAndSelf()
-                return START_NOT_STICKY
-            }
-        }
-
-        var fgTypes = 0
-        if (hasBt) fgTypes = fgTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        if (hasLoc) fgTypes = fgTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        if (fgTypes != 0) {
-            ServiceCompat.startForeground(
-                this,
-                NOTIF_ID,
-                buildNotification(app.repository.state.value),
-                fgTypes,
-            )
-            isForeground = true
-        } else {
-            isForeground = false
-        }
-
         if (restart) {
             sessionJob?.cancel()
             sessionJob = null
@@ -152,7 +139,44 @@ class ObdForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun promoteToForeground(app: HybridApp, fgTypes: Int) {
+        if (fgTypes == 0) {
+            isForeground = false
+            return
+        }
+        val notif = buildNotification(app.repository.state.value)
+        val ok = runCatching {
+            ServiceCompat.startForeground(this, NOTIF_ID, notif, fgTypes)
+        }.isSuccess
+        if (ok) {
+            isForeground = true
+            return
+        }
+        val withoutLocation = fgTypes and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION.inv()
+        if (withoutLocation != 0 && runCatching {
+                ServiceCompat.startForeground(this, NOTIF_ID, notif, withoutLocation)
+            }.isSuccess
+        ) {
+            isForeground = true
+        } else {
+            isForeground = false
+        }
+    }
+
     private fun stopSessionAndSelf() {
+        cancelSessionJobs()
+        val app = application as HybridApp
+        if (app.repository.state.value.link != LinkState.ERROR) {
+            app.repository.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = "Stopped"))
+        }
+        if (isForeground) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            isForeground = false
+        }
+        stopSelf()
+    }
+
+    private fun cancelSessionJobs() {
         sessionJob?.cancel()
         sessionJob = null
         recorderJob?.cancel()
@@ -161,21 +185,19 @@ class ObdForegroundService : Service() {
         notifyJob = null
         gpsTracker?.stop()
         gpsTracker = null
+    }
+
+    override fun onDestroy() {
+        cancelSessionJobs()
         val app = application as HybridApp
-        app.repository.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = "Stopped"))
+        val cur = app.repository.state.value
+        if (cur.link == LinkState.LIVE || cur.link == LinkState.CONNECTING) {
+            app.repository.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = "Stopped"))
+        }
         if (isForeground) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             isForeground = false
         }
-        stopSelf()
-    }
-
-    override fun onDestroy() {
-        sessionJob?.cancel()
-        recorderJob?.cancel()
-        notifyJob?.cancel()
-        gpsTracker?.stop()
-        gpsTracker = null
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -229,20 +251,55 @@ class ObdForegroundService : Service() {
         private const val ACTION_START = "com.tomwi.hybriddash.action.START"
         private const val ACTION_STOP = "com.tomwi.hybriddash.action.STOP"
         private const val EXTRA_RESTART = "extra_restart"
+        private const val EXTRA_STARTED_AS_FOREGROUND = "extra_started_as_foreground"
+
+        internal fun canStartAdapterSession(source: DataSource, hasBt: Boolean, deviceAddress: String?): Boolean =
+            source != DataSource.ADAPTER || (hasBt && !deviceAddress.isNullOrBlank())
+
+        internal fun resolveForegroundTypes(source: DataSource, hasBt: Boolean, hasLoc: Boolean): Int {
+            var types = 0
+            if (hasBt) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (hasLoc && source == DataSource.ADAPTER) {
+                types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            }
+            return types
+        }
 
         fun start(context: Context, restart: Boolean = false) {
+            val app = context.applicationContext as? HybridApp
+            val cfg = app?.settings?.config?.value ?: ObdConfig()
+            val hasBt = hasBluetoothConnectPermission(context)
+            val hasLoc = hasLocationPermission(context)
+
+            if (!canStartAdapterSession(cfg.source, hasBt, cfg.deviceAddress)) {
+                val msg = if (!hasBt) "Bluetooth permission required" else "No OBD adapter selected"
+                app?.repository?.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = msg))
+                runCatching { context.stopService(Intent(context, ObdForegroundService::class.java)) }
+                return
+            }
+
+            val fgTypes = resolveForegroundTypes(cfg.source, hasBt, hasLoc)
+            val useForeground = fgTypes != 0
             val intent = Intent(context, ObdForegroundService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_RESTART, restart)
-            if (hasBluetoothConnectPermission(context) || hasLocationPermission(context)) {
-                ContextCompat.startForegroundService(context, intent)
+                .putExtra(EXTRA_STARTED_AS_FOREGROUND, useForeground)
+            if (useForeground) {
+                val started = runCatching {
+                    ContextCompat.startForegroundService(context, intent)
+                }.isSuccess
+                if (!started) {
+                    runCatching {
+                        context.startService(intent.putExtra(EXTRA_STARTED_AS_FOREGROUND, false))
+                    }
+                }
             } else {
-                context.startService(intent)
+                runCatching { context.startService(intent) }
             }
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, ObdForegroundService::class.java).setAction(ACTION_STOP))
+            runCatching { context.stopService(Intent(context, ObdForegroundService::class.java)) }
         }
     }
 }

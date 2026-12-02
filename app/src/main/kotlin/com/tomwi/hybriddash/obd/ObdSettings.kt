@@ -44,16 +44,17 @@ fun hasLocationPermission(context: Context): Boolean =
 @SuppressLint("MissingPermission")
 fun bondedBluetoothDevices(context: Context): List<BondedDevice> {
     if (!hasBluetoothConnectPermission(context)) return emptyList()
-    val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
-    val devices = adapter.bondedDevices.orEmpty()
-    return devices
-        .map { BondedDevice(name = it.name?.ifBlank { null } ?: it.address, address = it.address) }
-        .sortedWith(
-            compareByDescending<BondedDevice> {
-                val upper = it.name.uppercase()
-                upper.contains("OBD") || upper.contains("STN") || upper.contains("LX") || upper.contains("VLINKER")
-            }.thenBy { it.name },
-        )
+    return runCatching {
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
+        adapter.bondedDevices.orEmpty()
+            .map { BondedDevice(name = it.name?.ifBlank { null } ?: it.address, address = it.address) }
+            .sortedWith(
+                compareByDescending<BondedDevice> {
+                    val upper = it.name.uppercase()
+                    upper.contains("OBD") || upper.contains("STN") || upper.contains("LX") || upper.contains("VLINKER")
+                }.thenBy { it.name },
+            )
+    }.getOrDefault(emptyList())
 }
 
 /** Stores whether the app reads from the simulator or a bonded Bluetooth SPP OBD adapter. */
@@ -64,14 +65,22 @@ class ObdSettings(context: Context) {
 
     private fun load(): ObdConfig {
         val sourceName = prefs.getString(KEY_SOURCE, DataSource.SIMULATOR.name)
-        val source = runCatching { DataSource.valueOf(sourceName ?: DataSource.SIMULATOR.name) }
+        val rawSource = runCatching { DataSource.valueOf(sourceName ?: DataSource.SIMULATOR.name) }
             .getOrDefault(DataSource.SIMULATOR)
+        val address = prefs.getString(KEY_ADDRESS, null)
+        // Heal legacy broken state where ADAPTER was saved without a paired adapter address.
+        val source = if (rawSource == DataSource.ADAPTER && address.isNullOrBlank()) {
+            prefs.edit { putString(KEY_SOURCE, DataSource.SIMULATOR.name) }
+            DataSource.SIMULATOR
+        } else {
+            rawSource
+        }
         val heroName = prefs.getString(KEY_HERO_MODE, DriveHeroMode.POWER_FLOW.name)
         val heroMode = runCatching { DriveHeroMode.valueOf(heroName ?: DriveHeroMode.POWER_FLOW.name) }
             .getOrDefault(DriveHeroMode.POWER_FLOW)
         return ObdConfig(
             source = source,
-            deviceAddress = prefs.getString(KEY_ADDRESS, null),
+            deviceAddress = address,
             deviceName = prefs.getString(KEY_NAME, null),
             driveHeroMode = heroMode,
         )

@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 var showAutoPreview by rememberSaveable { mutableStateOf(false) }
                 var permVersion by remember { mutableIntStateOf(0) }
                 var showPicker by remember { mutableStateOf(false) }
+                var pendingAdapterSelect by rememberSaveable { mutableStateOf(false) }
 
                 val btGranted = remember(permVersion) { hasBluetoothConnectPermission(this@MainActivity) }
                 val notifGranted = remember(permVersion) { hasPostNotificationsPermission(this@MainActivity) }
@@ -147,7 +148,16 @@ class MainActivity : ComponentActivity() {
                     ActivityResultContracts.RequestMultiplePermissions(),
                 ) {
                     permVersion++
-                    if (config.source == DataSource.ADAPTER && hasBluetoothConnectPermission(this@MainActivity)) {
+                    val btNow = hasBluetoothConnectPermission(this@MainActivity)
+                    if (pendingAdapterSelect && btNow) {
+                        pendingAdapterSelect = false
+                        if (config.deviceAddress.isNullOrBlank()) {
+                            showPicker = true
+                        } else {
+                            app.settings.setSource(DataSource.ADAPTER)
+                            app.restartSession()
+                        }
+                    } else if (config.source == DataSource.ADAPTER && btNow && !config.deviceAddress.isNullOrBlank()) {
                         app.restartSession()
                     }
                 }
@@ -233,21 +243,29 @@ class MainActivity : ComponentActivity() {
                                     notifGranted = notifGranted,
                                     locGranted = locGranted,
                                     onSelectSource = { src ->
-                                        app.settings.setSource(src)
                                         if (src == DataSource.ADAPTER) {
                                             if (!btGranted) {
+                                                pendingAdapterSelect = true
                                                 requestNeededPermissions()
-                                            } else if (config.deviceAddress == null) {
+                                            } else if (config.deviceAddress.isNullOrBlank()) {
                                                 showPicker = true
                                             } else {
+                                                app.settings.setSource(DataSource.ADAPTER)
                                                 app.restartSession()
                                             }
                                         } else {
+                                            pendingAdapterSelect = false
+                                            app.settings.setSource(src)
                                             app.restartSession()
                                         }
                                     },
                                     onSelectAdapter = {
-                                        if (!btGranted) requestNeededPermissions() else showPicker = true
+                                        if (!btGranted) {
+                                            pendingAdapterSelect = true
+                                            requestNeededPermissions()
+                                        } else {
+                                            showPicker = true
+                                        }
                                     },
                                     onRequestNotif = { requestNeededPermissions() },
                                     onRequestLocation = { requestNeededPermissions(includeLocation = true) },
