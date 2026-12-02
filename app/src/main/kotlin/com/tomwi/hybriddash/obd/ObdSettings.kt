@@ -12,8 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class DataSource { REPLAY, SIMULATOR, ADAPTER }
-
 enum class DriveHeroMode(val label: String) {
     POWER_FLOW("Power Flow"),
     ECONOMY("Economy"),
@@ -21,7 +19,6 @@ enum class DriveHeroMode(val label: String) {
 }
 
 data class ObdConfig(
-    val source: DataSource = DataSource.SIMULATOR,
     val deviceAddress: String? = null,
     val deviceName: String? = null,
     val driveHeroMode: DriveHeroMode = DriveHeroMode.POWER_FLOW,
@@ -58,39 +55,23 @@ fun bondedBluetoothDevices(context: Context): List<BondedDevice> {
     }.getOrDefault(emptyList())
 }
 
-/** Stores whether the app reads from the simulator or a bonded Bluetooth SPP OBD adapter. */
+/** Stores the bonded Bluetooth SPP OBD adapter and app preferences. */
 class ObdSettings(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val _config = MutableStateFlow(load())
     val config: StateFlow<ObdConfig> = _config.asStateFlow()
 
     private fun load(): ObdConfig {
-        val sourceName = prefs.getString(KEY_SOURCE, DataSource.SIMULATOR.name)
-        val rawSource = runCatching { DataSource.valueOf(sourceName ?: DataSource.SIMULATOR.name) }
-            .getOrDefault(DataSource.SIMULATOR)
         val address = prefs.getString(KEY_ADDRESS, null)
-        // Heal legacy broken state where ADAPTER was saved without a paired adapter address.
-        val source = if (rawSource == DataSource.ADAPTER && address.isNullOrBlank()) {
-            prefs.edit { putString(KEY_SOURCE, DataSource.SIMULATOR.name) }
-            DataSource.SIMULATOR
-        } else {
-            rawSource
-        }
         val heroName = prefs.getString(KEY_HERO_MODE, DriveHeroMode.POWER_FLOW.name)
         val heroMode = runCatching { DriveHeroMode.valueOf(heroName ?: DriveHeroMode.POWER_FLOW.name) }
             .getOrDefault(DriveHeroMode.POWER_FLOW)
         return ObdConfig(
-            source = source,
             deviceAddress = address,
             deviceName = prefs.getString(KEY_NAME, null),
             driveHeroMode = heroMode,
             githubToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty(),
         )
-    }
-
-    fun setSource(source: DataSource) {
-        prefs.edit { putString(KEY_SOURCE, source.name) }
-        _config.value = _config.value.copy(source = source)
     }
 
     fun setDriveHeroMode(mode: DriveHeroMode) {
@@ -108,10 +89,8 @@ class ObdSettings(context: Context) {
         prefs.edit {
             putString(KEY_ADDRESS, address)
             putString(KEY_NAME, name)
-            putString(KEY_SOURCE, DataSource.ADAPTER.name)
         }
         _config.value = _config.value.copy(
-            source = DataSource.ADAPTER,
             deviceAddress = address,
             deviceName = name,
         )
@@ -119,7 +98,6 @@ class ObdSettings(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "hybriddash_obd_prefs"
-        const val KEY_SOURCE = "data_source"
         const val KEY_ADDRESS = "adapter_address"
         const val KEY_NAME = "adapter_name"
         const val KEY_HERO_MODE = "drive_hero_mode"

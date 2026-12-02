@@ -40,11 +40,8 @@ import com.tomwi.hybriddash.core.obd.probe.ProbeReport
 import com.tomwi.hybriddash.core.obd.probe.ProbeRequest
 import com.tomwi.hybriddash.core.obd.protocol.ObdSafety
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
-import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
-import com.tomwi.hybriddash.core.obd.sim.ReplayElmAdapter
 import com.tomwi.hybriddash.core.obd.transport.ObdTransport
 import com.tomwi.hybriddash.obd.BluetoothClassicTransport
-import com.tomwi.hybriddash.obd.DataSource
 import com.tomwi.hybriddash.obd.ObdConfig
 import com.tomwi.hybriddash.obd.hasBluetoothConnectPermission
 import java.io.File
@@ -91,18 +88,13 @@ fun CaptureTab(
     LaunchedEffect(Unit) { reloadFiles() }
 
     val isMoving = (state.speedKmh ?: 0.0) > 1.0
-    val adapterMissing = config.source == DataSource.ADAPTER &&
-        (!hasBluetoothConnectPermission(context) || config.deviceAddress.isNullOrBlank())
+    val adapterMissing = !hasBluetoothConnectPermission(context) || config.deviceAddress.isNullOrBlank()
 
-    suspend fun openCaptureTransport(profile: VehicleProfile): ObdTransport = when (config.source) {
-        DataSource.REPLAY -> ReplayElmAdapter.loadBundled(profile, latencyMs = 2)
-        DataSource.SIMULATOR -> MockElmAdapter(profile)
-        DataSource.ADAPTER -> BluetoothClassicTransport(
-            context = context,
-            address = config.deviceAddress!!,
-            description = config.deviceName ?: config.deviceAddress,
-        )
-    }
+    fun openCaptureTransport(): ObdTransport = BluetoothClassicTransport(
+        context = context,
+        address = config.deviceAddress!!,
+        description = config.deviceName ?: config.deviceAddress,
+    )
 
     fun launchCapture(label: String, runBlock: suspend (ObdTransport, VehicleProfile) -> ProbeReport) {
         if (running || isMoving || adapterMissing) return
@@ -112,14 +104,12 @@ fun CaptureTab(
             entries = emptyList()
             progressText = "Pausing live telemetry & connecting for $label..."
             try {
-                if (config.source == DataSource.ADAPTER) {
-                    app.stopSession()
-                    pausedTelemetry = true
-                    delay(450)
-                }
+                app.stopSession()
+                pausedTelemetry = true
+                delay(450)
                 val profile = withContext(Dispatchers.IO) { VehicleProfile.load() }
                 val report = withContext(Dispatchers.IO) {
-                    val transport = openCaptureTransport(profile)
+                    val transport = openCaptureTransport()
                     try {
                         transport.connect()
                         runBlock(transport, profile)
@@ -161,7 +151,7 @@ fun CaptureTab(
                     color = guardColor,
                     fontSize = 14.sp,
                 )
-                StatusPill(config.source.name, CockpitColors.Cyan)
+                StatusPill(config.deviceName?.ifBlank { null } ?: "OBD ADAPTER", CockpitColors.Cyan)
             }
             Text(
                 "Services 01, 09, 21, 22 only. Live polling pauses automatically while probing an adapter. " +

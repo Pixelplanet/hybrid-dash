@@ -73,7 +73,6 @@ import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.data.TripSample
 import com.tomwi.hybriddash.data.TripSummary
 import com.tomwi.hybriddash.obd.BondedDevice
-import com.tomwi.hybriddash.obd.DataSource
 import com.tomwi.hybriddash.obd.DriveHeroMode
 import com.tomwi.hybriddash.obd.ObdConfig
 import com.tomwi.hybriddash.obd.bondedBluetoothDevices
@@ -161,10 +160,9 @@ class MainActivity : ComponentActivity() {
                         if (config.deviceAddress.isNullOrBlank()) {
                             showPicker = true
                         } else {
-                            app.settings.setSource(DataSource.ADAPTER)
                             app.restartSession()
                         }
-                    } else if (config.source == DataSource.ADAPTER && btNow && !config.deviceAddress.isNullOrBlank()) {
+                    } else if (btNow && !config.deviceAddress.isNullOrBlank()) {
                         app.restartSession()
                     }
                 }
@@ -251,23 +249,6 @@ class MainActivity : ComponentActivity() {
                                     btGranted = btGranted,
                                     notifGranted = notifGranted,
                                     locGranted = locGranted,
-                                    onSelectSource = { src ->
-                                        if (src == DataSource.ADAPTER) {
-                                            if (!btGranted) {
-                                                pendingAdapterSelect = true
-                                                requestNeededPermissions()
-                                            } else if (config.deviceAddress.isNullOrBlank()) {
-                                                showPicker = true
-                                            } else {
-                                                app.settings.setSource(DataSource.ADAPTER)
-                                                app.restartSession()
-                                            }
-                                        } else {
-                                            pendingAdapterSelect = false
-                                            app.settings.setSource(src)
-                                            app.restartSession()
-                                        }
-                                    },
                                     onSelectAdapter = {
                                         if (!btGranted) {
                                             pendingAdapterSelect = true
@@ -324,6 +305,7 @@ private fun DashboardTab(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -343,12 +325,18 @@ private fun DashboardTab(
                     )
                 }
                 Column {
-                    Text(
-                        "HybridDash",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CockpitColors.TextPrimary,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "HybridDash",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CockpitColors.TextPrimary,
+                        )
+                        StatusPill("v${BuildConfig.VERSION_NAME}", CockpitColors.Cyan)
+                    }
                     Text(
                         state.source.ifBlank { "Standby" },
                         fontSize = 12.sp,
@@ -923,7 +911,6 @@ private fun AdapterTab(
     btGranted: Boolean,
     notifGranted: Boolean,
     locGranted: Boolean,
-    onSelectSource: (DataSource) -> Unit,
     onSelectAdapter: () -> Unit,
     onRequestNotif: () -> Unit,
     onRequestLocation: () -> Unit,
@@ -947,28 +934,13 @@ private fun AdapterTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Adapter & Data Source", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
-
-        CockpitCard {
-            SectionHeader("Telemetry Source")
-            Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilterChip(
-                    selected = config.source == DataSource.REPLAY,
-                    onClick = { onSelectSource(DataSource.REPLAY) },
-                    label = { Text("MY2022 Drive Replay") },
-                )
-                FilterChip(
-                    selected = config.source == DataSource.SIMULATOR,
-                    onClick = { onSelectSource(DataSource.SIMULATOR) },
-                    label = { Text("Simulator") },
-                )
-                FilterChip(
-                    selected = config.source == DataSource.ADAPTER,
-                    onClick = { onSelectSource(DataSource.ADAPTER) },
-                    label = { Text("OBD Adapter") },
-                )
-            }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Adapter & Updates", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+            StatusPill("v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) · ${BuildConfig.FLAVOR}", CockpitColors.Cyan)
         }
 
         val linkCol = when (state.link) {
@@ -978,10 +950,10 @@ private fun AdapterTab(
         }
         CockpitCard(accentBorder = linkCol.copy(alpha = 0.35f)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                SectionHeader("Link Status", modifier = Modifier.weight(1f))
+                SectionHeader("OBD Adapter", modifier = Modifier.weight(1f))
                 StatusPill(state.link.name, linkCol)
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(state.source.ifBlank { "Idle" }, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
@@ -994,16 +966,8 @@ private fun AdapterTab(
                 ?: config.deviceAddress
                 ?: "No adapter selected"
             Text("Paired Adapter: $adapterLabel", fontSize = 12.sp, color = CockpitColors.TextSecondary)
-            val gpsStatus = when {
-                config.source != DataSource.ADAPTER -> "Synthetic route (offline)"
-                locGranted -> "Enabled (live GPS)"
-                else -> "Permission needed for live car GPS"
-            }
+            val gpsStatus = if (locGranted) "Enabled (live GPS)" else "Permission needed for live car GPS"
             Text("GPS Logging: $gpsStatus", fontSize = 12.sp, color = CockpitColors.TextSecondary)
-        }
-
-        CockpitCard {
-            SectionHeader("Controls & Permissions")
             Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1022,7 +986,7 @@ private fun AdapterTab(
                 OutlinedButton(onClick = onStop) { Text("Stop") }
             }
             if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 TextButton(onClick = onRequestNotif) { Text("Allow status notification") }
             }
         }
@@ -1030,7 +994,7 @@ private fun AdapterTab(
         CockpitCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("App Updates (GitHub)")
-                StatusPill("v${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR})", CockpitColors.Cyan)
+                StatusPill("v${BuildConfig.VERSION_NAME}", CockpitColors.Cyan)
             }
             Spacer(Modifier.height(6.dp))
             Text(

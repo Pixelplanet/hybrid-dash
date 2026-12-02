@@ -20,9 +20,6 @@ import com.tomwi.hybriddash.core.domain.model.GpsFix
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
-import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
-import com.tomwi.hybriddash.core.obd.sim.ReplayElmAdapter
-import com.tomwi.hybriddash.core.obd.sim.SyntheticGpsTrack
 import com.tomwi.hybriddash.data.TripRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +55,7 @@ class ObdForegroundService : Service() {
         val hasBt = hasBluetoothConnectPermission(this)
         val hasLoc = hasLocationPermission(this)
         val startedAsForeground = intent?.getBooleanExtra(EXTRA_STARTED_AS_FOREGROUND, false) == true
-        val fgTypes = resolveForegroundTypes(cfg.source, hasBt, hasLoc)
+        val fgTypes = resolveForegroundTypes(hasBt, hasLoc)
 
         // Pair any startForegroundService() call with startForeground() before any early stop/return.
         if (startedAsForeground || (fgTypes != 0 && intent?.action != ACTION_STOP)) {
@@ -70,7 +67,7 @@ class ObdForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!canStartAdapterSession(cfg.source, hasBt, cfg.deviceAddress)) {
+        if (!canStartAdapterSession(hasBt, cfg.deviceAddress)) {
             val label = if (!hasBt) "Bluetooth permission required" else "No OBD adapter selected"
             app.repository.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = label))
             stopSessionAndSelf()
@@ -91,33 +88,13 @@ class ObdForegroundService : Service() {
 
         if (sessionJob?.isActive != true) {
             val profile = VehicleProfile.load()
-            val transport = when (cfg.source) {
-                DataSource.REPLAY -> ReplayElmAdapter.loadBundled(profile)
-                DataSource.SIMULATOR -> MockElmAdapter(profile)
-                DataSource.ADAPTER -> BluetoothClassicTransport(
-                    context = this,
-                    address = cfg.deviceAddress!!,
-                    description = cfg.deviceName ?: cfg.deviceAddress,
-                )
-            }
-            val gpsProvider: (Double?, Long) -> GpsFix? = when (cfg.source) {
-                DataSource.ADAPTER -> {
-                    if (hasLoc) {
-                        val tracker = GpsTracker(this).also { gpsTracker = it }
-                        tracker.start()
-                        val fn: (Double?, Long) -> GpsFix? = { _, _ -> tracker.latest() }
-                        fn
-                    } else {
-                        val fn: (Double?, Long) -> GpsFix? = { _, _ -> null }
-                        fn
-                    }
-                }
-                DataSource.REPLAY, DataSource.SIMULATOR -> {
-                    val synthetic = SyntheticGpsTrack()
-                    val fn: (Double?, Long) -> GpsFix? = { speedKmh, nowMs -> synthetic.update(speedKmh, nowMs) }
-                    fn
-                }
-            }
+            val transport = BluetoothClassicTransport(
+                context = this,
+                address = cfg.deviceAddress!!,
+                description = cfg.deviceName ?: cfg.deviceAddress,
+            )
+            val tracker = if (hasLoc) GpsTracker(this).also { gpsTracker = it; it.start() } else null
+            val gpsProvider: (Double?, Long) -> GpsFix? = { _, _ -> tracker?.latest() }
             recorderJob = serviceScope.launch {
                 TripRecorder(app.tripDatabase).observe(app.repository.state)
             }
@@ -253,13 +230,13 @@ class ObdForegroundService : Service() {
         private const val EXTRA_RESTART = "extra_restart"
         private const val EXTRA_STARTED_AS_FOREGROUND = "extra_started_as_foreground"
 
-        internal fun canStartAdapterSession(source: DataSource, hasBt: Boolean, deviceAddress: String?): Boolean =
-            source != DataSource.ADAPTER || (hasBt && !deviceAddress.isNullOrBlank())
+        internal fun canStartAdapterSession(hasBt: Boolean, deviceAddress: String?): Boolean =
+            hasBt && !deviceAddress.isNullOrBlank()
 
-        internal fun resolveForegroundTypes(source: DataSource, hasBt: Boolean, hasLoc: Boolean): Int {
-            var types = 0
-            if (hasBt) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            if (hasLoc && source == DataSource.ADAPTER) {
+        internal fun resolveForegroundTypes(hasBt: Boolean, hasLoc: Boolean): Int {
+            if (!hasBt) return 0
+            var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (hasLoc) {
                 types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             }
             return types
@@ -271,14 +248,14 @@ class ObdForegroundService : Service() {
             val hasBt = hasBluetoothConnectPermission(context)
             val hasLoc = hasLocationPermission(context)
 
-            if (!canStartAdapterSession(cfg.source, hasBt, cfg.deviceAddress)) {
+            if (!canStartAdapterSession(hasBt, cfg.deviceAddress)) {
                 val msg = if (!hasBt) "Bluetooth permission required" else "No OBD adapter selected"
                 app?.repository?.publish(HybridTelemetryState(link = LinkState.DISCONNECTED, source = msg))
                 runCatching { context.stopService(Intent(context, ObdForegroundService::class.java)) }
                 return
             }
 
-            val fgTypes = resolveForegroundTypes(cfg.source, hasBt, hasLoc)
+            val fgTypes = resolveForegroundTypes(hasBt, hasLoc)
             val useForeground = fgTypes != 0
             val intent = Intent(context, ObdForegroundService::class.java)
                 .setAction(ACTION_START)
