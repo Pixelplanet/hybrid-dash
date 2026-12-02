@@ -272,6 +272,14 @@ class DomainTest {
             SignalRole.HV_SOC to 55.0,
             SignalRole.HV_WIN_KW to -26.55,
             SignalRole.HV_WOUT_KW to 14.70,
+            SignalRole.HV_SOC_MIN to 58.0,
+            SignalRole.HV_SOC_MAX to 68.0,
+            SignalRole.SHIFT_GEAR to 0.0,
+            SignalRole.ODOMETER_KM to 26888.2,
+            SignalRole.AUX_CAPACITY_AH to 45.0,
+            SignalRole.AUX_AH_IN to 1514.4,
+            SignalRole.AUX_AH_OUT to 114.8,
+            SignalRole.READY_HOURS to 93.0,
             SignalRole.HV_INTAKE_C to 7.77,
             SignalRole.HV_BLK_MIN_IDX to 4.0,
             SignalRole.HV_BLK_MAX_IDX to 9.0,
@@ -295,6 +303,14 @@ class DomainTest {
         assertEquals(0.119, hb.deltaV!!, 0.005)
         assertEquals(23.0, hb.maxResistanceMOhm!!, 0.01)
         assertEquals(7.77, hb.intakeAirC!!, 0.01)
+        assertEquals(58.0, hb.socMinPct!!, 0.01)
+        assertEquals(68.0, hb.socMaxPct!!, 0.01)
+        assertEquals("P", dischargeState.shiftGear)
+        assertEquals(26888.2, dischargeState.odometerKm!!, 0.1)
+        assertEquals(45.0, dischargeState.auxCapacityAh!!, 0.01)
+        assertEquals(1514.4, dischargeState.auxAhIn!!, 0.1)
+        assertEquals(114.8, dischargeState.auxAhOut!!, 0.1)
+        assertEquals(93.0, dischargeState.readyHours!!, 0.1)
         assertTrue(hb.dischargeLimited)
         assertFalse(hb.chargeLimited)
 

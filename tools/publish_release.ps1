@@ -63,21 +63,33 @@ if (-not (Test-Path $pubApk) -or -not (Test-Path $persApk)) {
     throw "Missing APKs. Run without -SkipBuild first."
 }
 
-$gh = Get-Command gh -ErrorAction SilentlyContinue
-if ($gh) {
-    Write-Host "Publishing GitHub release $Tag via gh CLI..."
-    & $gh.Source release create $Tag $pubApk $persApk --title "HybridDash $Tag" --notes $Notes
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "gh release create failed (make sure you ran 'gh auth login')."
-        exit $LASTEXITCODE
+$verTag = if ($Tag.StartsWith("v")) { $Tag } else { "v$Tag" }
+$stageDir = Join-Path $env:TEMP "HybridDashRelease-$verTag"
+New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+$stagedPubApk = Join-Path $stageDir "HybridDash-public-$verTag.apk"
+$stagedPersApk = Join-Path $stageDir "HybridDash-personal-$verTag.apk"
+Copy-Item $pubApk $stagedPubApk -Force
+Copy-Item $persApk $stagedPersApk -Force
+
+try {
+    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    if ($gh) {
+        Write-Host "Publishing GitHub release $Tag via gh CLI..."
+        & $gh.Source release create $Tag $stagedPubApk $stagedPersApk --title "HybridDash $Tag" --notes $Notes
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "gh release create failed (make sure you ran 'gh auth login')."
+            exit $LASTEXITCODE
+        }
+        Write-Host "Published release $Tag! Tap 'Check for Update' in HybridDash -> Adapter."
+    } else {
+        Write-Host ""
+        Write-Host "GitHub CLI ('gh') is not installed. Upload these APKs manually as GitHub Release '$Tag':" -ForegroundColor Yellow
+        Write-Host "  1. Open https://github.com/Pixelplanet/hybrid-dash/releases/new?tag=$Tag"
+        Write-Host "  2. Drag & drop:"
+        Write-Host "     - $stagedPubApk"
+        Write-Host "     - $stagedPersApk"
+        Write-Host "  3. Click 'Publish release', then tap 'Check for Update' in HybridDash -> Adapter."
     }
-    Write-Host "Published release $Tag! Tap 'Check for Update' in HybridDash -> Adapter."
-} else {
-    Write-Host ""
-    Write-Host "GitHub CLI ('gh') is not installed. Upload these APKs manually as GitHub Release '$Tag':" -ForegroundColor Yellow
-    Write-Host "  1. Open https://github.com/Pixelplanet/hybrid-dash/releases/new?tag=$Tag"
-    Write-Host "  2. Drag & drop:"
-    Write-Host "     - $pubApk"
-    Write-Host "     - $persApk"
-    Write-Host "  3. Click 'Publish release', then tap 'Check for Update' in HybridDash -> Adapter."
+} finally {
+    Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -155,6 +155,14 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
             HV_BOOST_VH_V to (if (abs(hvKw) > 10.0) 580.0 else 400.0),
             AC_KW to 0.4, AUX_V to 14.3, AUX_CURRENT_A to 1.8, AUX_TEMP_C to ambientC + 2.0,
             READY_STATE to 1.0, FUEL_LEVEL_L to 31.5,
+            ODOMETER_KM to 26888.2 + t / 3600.0 * 50.0,
+            SHIFT_GEAR to if (kmh > 0.5) 6.0 else 0.0,
+            HV_SOC_MIN to 42.0,
+            HV_SOC_MAX to 72.0,
+            AUX_CAPACITY_AH to 45.0,
+            AUX_AH_IN to 1514.4,
+            AUX_AH_OUT to 114.8,
+            READY_HOURS to 93.0,
         )
     }
 

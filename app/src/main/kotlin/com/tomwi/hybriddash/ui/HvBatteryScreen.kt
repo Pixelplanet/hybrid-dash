@@ -263,6 +263,20 @@ fun HvBatteryDetailCard(state: HybridTelemetryState) {
             chargeLimited = hb.chargeLimited,
         )
 
+        if (hb.socMinPct != null || hb.socMaxPct != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("HV Operating SOC Window", color = CockpitColors.TextSecondary, fontSize = 12.sp)
+                Text(
+                    "${hb.socMinPct?.let { "%.1f%%".format(Locale.US, it) } ?: "--"} – ${hb.socMaxPct?.let { "%.1f%%".format(Locale.US, it) } ?: "--"}",
+                    color = CockpitColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
 
         // All 4 HV battery thermal sensors (3 pack sensors + intake air)

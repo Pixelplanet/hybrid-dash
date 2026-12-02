@@ -4,19 +4,16 @@
 
 ## 1. Current Repository & Environment State
 
-- **Repository:** `https://github.com/Pixelplanet/hybrid-dash` on branch `main` (local workspace `c:\Projects\Hybrid-dash`).
-- **Status as of 2026-11-27:** Phases 1–4 and Phase 5 packaging/signing scaffolding are implemented, tested, and pushed (`ccaed08` before this doc update).
-- **Verified passing before push (`ccaed08`):**
-  - `python -m unittest discover -s tools -p "test_*.py" -v`: **20/20 passed**.
-  - `.\gradlew.bat :core:test :app:testPersonalDebugUnitTest :app:testPublicDebugUnitTest :app:assemblePersonalDebug :app:assemblePublicDebug --no-daemon`: **BUILD SUCCESSFUL**.
-  - Phase 5 release tasks (`:app:bundlePersonalRelease`, `:app:assemblePersonalRelease`, `:app:assemblePublicRelease`, Lint Vital) verified earlier (`e2f27f7`).
-  - Live `Medium_Phone_API_36.1` emulator verified all 4 phone tabs (`Dash`, `Thermal`, `Trips`, `Adapter`), dark-mode contrast, `Wide 16:9` / `Split 1:1` Auto canvas preview, SQLite trip persistence, and live `MY2022 Drive Replay`.
+- **Repository:** `https://github.com/Pixelplanet/hybrid-dash` (public) on branch `main` (`v0.4.0`, `versionCode = 4`).
+- **Status as of 2026-12-02:**
+  - Verified MY2022 `7D2` HV battery health PIDs (`1807` `Win`/`Wout`, `1809` 10-block / 180-cell voltages, `180A` min/max/`ΔV`, `180B` intake air temp, `1813` per-block `mΩ`, `106C` SOC window), `1FA6` odometer, `1061` shift gear, and `15E5`/`15E8` 12 V battery lifetime Ah + READY hours.
+  - Phone UI renders hardware artwork (`PowerFlowHeroCard` with `Win`/`Wout` limit envelope + gear/odometer), `HvBatteryDetailCard` (`Health` tab), persistent `Documents/HybridDash/` trip auto-backup & JSON import (`TripsTab`, `DB_VERSION = 5`), distinct `HybridDash Phone` / `HybridDash Auto` app names, and automatic GitHub Releases update detection (`Adapter` tab + `.\publish-release.bat`).
+  - `:app` is **OBD Adapter only** (Simulator and Replay modes were removed from the Android UI, while `:core`'s `ReplayElmAdapter`, `MockElmAdapter`, `DriveSimulator`, and `reference/captures/` stay locally for PC & unit-test verification).
 - **Windows Toolchain Notes:**
   - OS is Windows 11 with **PowerShell 5.1** (`&&` is unsupported; chain commands with `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`).
   - **JDK 17** is at `C:\Program Files\Java\jdk-17` — always set `$env:JAVA_HOME='C:\Program Files\Java\jdk-17'` before running Gradle. Avoid invoking bare `java` on PATH (`javapath\java.EXE` can hang).
-  - **Android SDK** is at `C:\Users\Tom\AppData\Local\Android\Sdk` (AGP 8.13.0, Kotlin 2.2.20, Gradle 8.14.3, `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`, `androidx.car.app` 1.7.0). `adb` and `emulator` are not on PATH.
-  - **Emulator launch tip:** `Medium_Phone_API_36.1` with default skin opens taller than laptop DPI bounds; launch with `-no-skin` (`"$env:LOCALAPPDATA\Android\Sdk\emulator\emulator.exe" -avd Medium_Phone_API_36.1 -no-skin`) or press `Win + Left` after launching.
-  - **Missing SDK extra:** Google's Desktop Head Unit (`extras;google;auto`) is **not** installed yet; install via Android Studio SDK Manager -> *Android Auto Desktop Head Unit Emulator*.
+  - **Android SDK** is at `C:\Users\tomwi\AppData\Local\Android\Sdk` (AGP 8.13.0, Kotlin 2.2.20, Gradle 8.14.3, `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`, `androidx.car.app` 1.7.0). `adb` and `emulator` are not on PATH.
+  - **Emulator / DHU:** `.\run-emulator.bat` boots `Medium_Phone_API_36.1 -no-skin`; `.\run-dhu.bat` forwards `tcp:5277` and launches Android Auto Desktop Head Unit.
 
 ## 2. Owner & Target Vehicle Context
 
@@ -24,9 +21,9 @@
 | --- | --- |
 | Vehicle | **2022 Toyota Corolla Hybrid 2.0L**, E210, **M20A-FXS**, **NiMH** HV pack, VIN `SB1Z53BE00E096108` |
 | Adapter | **OBDLink LX** (`STN1155 V5.6.15`), Bluetooth Classic SPP only (no BLE) |
-| Application ID / Name | `com.tomwi.hybriddash` / `HybridDash` are placeholders; **must be finalized before the first Google Play upload** |
-| Distribution | Personal use via **Google Play Internal App Sharing** (side-steps public Play Store `NAVIGATION` template review while allowing stock Android Auto to load the app) |
-| Default Data Source | `ObdSettings` defaults to `DataSource.SIMULATOR` on fresh install; user can switch to `MY2022 Drive Replay` or `OBD Adapter` on the `Adapter` tab |
+| Application ID / Name | `com.tomwi.hybriddash` (`HybridDash Auto`) / `com.tomwi.hybriddash.pub` (`HybridDash Phone`) |
+| Distribution | GitHub Releases (`.\publish-release.bat`) for APKs + **Google Play Internal App Sharing** for stock Android Auto |
+| Data Source | Phone app is **OBD Adapter only** (Simulator/Replay stay in `:core` for PC & unit tests) |
 
 ## 3. Verified Real-Car Protocol & Calibration Findings (2026-11-26)
 
@@ -64,15 +61,18 @@ Full laptop captures live in `reference/captures/` (`probe-profile-20261126-1838
 - `main/kotlin/com/tomwi/hybriddash/obd/`:
   - `BluetoothClassicTransport.kt` (SPP RFCOMM on `Dispatchers.IO`).
   - `GpsTracker.kt` (`LocationManager` wrapper keeping <= 10 s fixes).
-  - `ObdForegroundService.kt` (`connectedDevice|location` foreground service running `TelemetrySession`, `GpsTracker` / `SyntheticGpsTrack`, and `TripRecorder`; only activates foreground flags for permissions actually granted).
-  - `ObdSettings.kt` (`DataSource.REPLAY|SIMULATOR|ADAPTER`, bonded adapter picker state, runtime permission helpers).
+  - `ObdForegroundService.kt` (`connectedDevice|location` foreground service running `TelemetrySession`, `GpsTracker`, and `TripRecorder` against the selected Bluetooth adapter).
+  - `ObdSettings.kt` (bonded adapter picker, Drive Hero mode, optional GitHub token).
 - `main/kotlin/com/tomwi/hybriddash/data/`:
-  - `TripDatabase.kt`: SQLite WAL DB (`DB_VERSION = 2`, v1->v2 `ALTER TABLE` migration) storing `trips`, 1 Hz `samples` (with GPS coords/altitude/GPS speed, ICE/Hybrid efficiencies, `regen_brake_wh`, `engine_charge_wh`), and `brake_events`, plus CSV and JSON `FileProvider` export (`main/res/xml/file_paths.xml`).
-  - `TripRecorder.kt`: logs 1 Hz samples + brake events, keeping trips open across brief `LinkState.ERROR` reconnects.
-- `main/kotlin/com/tomwi/hybriddash/render/TelemetryCanvasRenderer.kt`: shared Canvas renderer for Auto and Phone preview with `LayoutMode.WIDE` and `LayoutMode.COMPACT` (split-screen/narrow). Efficiency-first Drive center stack (hero ICE efficiency % / EV, `AVG % · SYS %`, `REGEN Wh` vs `ENG->HV Wh`, compact OBD/GPS speed + RPM/warmup) alongside `ICE`/`HV`/`SOC` bars and Brake Coach.
-- `main/kotlin/com/tomwi/hybriddash/ui/TripInspectorDialog.kt`: full-screen interactive GPS route map (`Speed`, `Power / EV`, `ICE η %`, `Brake` coloring; tap/drag on route + timeline `Slider` scrubber + full per-sample telemetry cards).
-- `main/kotlin/com/tomwi/hybriddash/MainActivity.kt`: 4-tab Material 3 dark UI (`Dash`, `Thermal`, `Trips` + `Map`/`CSV`/`JSON`/`Delete`, `Adapter` + source chips & permissions).
-- `personal/kotlin/com/tomwi/hybriddash/auto/HybridCarAppService.kt`: Android Auto `CarAppService` (`NAVIGATION` category, `NavigationTemplate` with `"Thermal"`/`"Drive"` + `"Reconnect"` text actions, collects `repository.state`, handles `onStableAreaChanged`, `onVisibleAreaChanged`, `onCarConfigurationChanged`). `public` flavor excludes this folder completely.
+  - `TripDatabase.kt`: SQLite WAL DB (`DB_VERSION = 5`) storing `trips` (incl. `odometer_start_km`/`odometer_end_km`), 1 Hz `samples`, and `brake_events`, plus CSV/JSON export & deduplicating JSON import.
+  - `TripBackupStore.kt`: MediaStore writer (`Documents/HybridDash/`, survives uninstalls) + `TripBackupCodec` (`kotlinx.serialization.json`).
+  - `TripRecorder.kt`: logs 1 Hz samples + brake events, keeps trips open across brief `LinkState.ERROR` reconnects, and auto-backups finished trips to `Documents/HybridDash/`.
+- `main/kotlin/com/tomwi/hybriddash/update/`:
+  - `AppUpdater.kt`: checks GitHub Releases (`Pixelplanet/hybrid-dash`), downloads flavor-matching `.apk`, and invokes Android's package installer.
+- `main/kotlin/com/tomwi/hybriddash/render/TelemetryCanvasRenderer.kt`: shared Canvas renderer for Auto and Phone preview (`WIDE` and `COMPACT`) including HV power-limit alerts and Thermal HV battery limits / `ΔV` / `R` / intake / fan rows.
+- `main/kotlin/com/tomwi/hybriddash/ui/`: `HvBatteryScreen.kt` (10-block / 180-cell matrix, animated cooling fan, `Win`/`Wout` envelope), `CaptureTab.kt`, `TripInspectorDialog.kt`, `CockpitComponents.kt`.
+- `main/kotlin/com/tomwi/hybriddash/MainActivity.kt`: 5-tab dark UI (`Dash`, `Health`, `Trips`, `Capture`, `Adapter` with prominent version badge & GitHub updater).
+- `personal/kotlin/com/tomwi/hybriddash/auto/HybridCarAppService.kt`: Android Auto `CarAppService` (`HybridDash Auto`). `public` flavor (`HybridDash Phone`) excludes this folder completely.
 
 ### `tools/`
 - `build_profile.py`: generates `core/src/main/resources/profiles/corolla_2022_20l.json` from `reference/obdb/*.json`. **Edit this script, never the JSON.**

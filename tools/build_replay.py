@@ -14,6 +14,7 @@ PROFILE_PATH = ROOT / "core" / "src" / "main" / "resources" / "profiles" / "coro
 RAW_LOG_PATH = ROOT / "reference" / "captures" / "log-20261126-191131.raw.jsonl"
 SEED_CAPTURES = [
     ROOT / "reference" / "captures" / "capture-missing_pids-20261202-161215.json",
+    ROOT / "reference" / "captures" / "probe-all-20261126-184241.json",
 ]
 OUT_PATH = ROOT / "core" / "src" / "main" / "resources" / "replays" / "corolla_2022_drive.jsonl"
 
@@ -24,11 +25,12 @@ def load_capture_seeds(profile_keys: set[str]) -> dict[str, str]:
         if not path.exists():
             continue
         doc = json.loads(path.read_text(encoding="utf-8"))
-        for entry in doc.get("entries", []):
+        items = doc.get("entries") or doc.get("commands") or []
+        for entry in items:
             if entry.get("outcome") != "data":
                 continue
             key = f"{entry.get('hdr')}.{entry.get('service')}{entry.get('pid')}"
-            data_hex = entry.get("dataHex")
+            data_hex = entry.get("dataHex") or entry.get("data_hex")
             if key in profile_keys and data_hex and key not in seeds:
                 seeds[key] = data_hex.upper()
     return seeds

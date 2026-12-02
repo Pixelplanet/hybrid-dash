@@ -4,8 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -27,6 +25,8 @@ data class TripSummary(
     val engineChargeWh: Double = 0.0,
     val avgIceEffPct: Double? = null,
     val avgHybridEffPct: Double? = null,
+    val odometerStartKm: Double? = null,
+    val odometerEndKm: Double? = null,
 )
 
 data class TripSample(
@@ -104,7 +104,9 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                 regen_brake_wh REAL NOT NULL DEFAULT 0,
                 engine_charge_wh REAL NOT NULL DEFAULT 0,
                 avg_ice_eff_pct REAL,
-                avg_hybrid_eff_pct REAL
+                avg_hybrid_eff_pct REAL,
+                odometer_start_km REAL,
+                odometer_end_km REAL
             )
             """.trimIndent(),
         )
@@ -208,6 +210,10 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             db.execSQL("ALTER TABLE samples ADD COLUMN hv_intake_c REAL")
             db.execSQL("ALTER TABLE samples ADD COLUMN hv_fan_pct REAL")
         }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN odometer_start_km REAL")
+            db.execSQL("ALTER TABLE trips ADD COLUMN odometer_end_km REAL")
+        }
     }
 
     fun startTrip(source: String, startedMs: Long): Long {
@@ -289,6 +295,8 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         engineChargeWh: Double = 0.0,
         avgIceEffPct: Double? = null,
         avgHybridEffPct: Double? = null,
+        odometerStartKm: Double? = null,
+        odometerEndKm: Double? = null,
     ) {
         val values = ContentValues().apply {
             if (endedMs != null) put("ended_ms", endedMs) else putNull("ended_ms")
@@ -303,6 +311,8 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             put("engine_charge_wh", engineChargeWh)
             putNullable("avg_ice_eff_pct", avgIceEffPct)
             putNullable("avg_hybrid_eff_pct", avgHybridEffPct)
+            putNullable("odometer_start_km", odometerStartKm)
+            putNullable("odometer_end_km", odometerEndKm)
         }
         writableDatabase.update("trips", values, "id = ?", arrayOf(tripId.toString()))
     }
@@ -313,7 +323,8 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             """
             SELECT id, started_ms, ended_ms, source, distance_km, fuel_l, avg_l100,
                    max_speed_kmh, max_ice_kw, brake_events, avg_regen_share,
-                   regen_brake_wh, engine_charge_wh, avg_ice_eff_pct, avg_hybrid_eff_pct
+                   regen_brake_wh, engine_charge_wh, avg_ice_eff_pct, avg_hybrid_eff_pct,
+                   odometer_start_km, odometer_end_km
             FROM trips
             ORDER BY started_ms DESC, id DESC
             """.trimIndent(),
@@ -336,6 +347,8 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                     engineChargeWh = c.getDouble(12),
                     avgIceEffPct = c.optDouble(13),
                     avgHybridEffPct = c.optDouble(14),
+                    odometerStartKm = c.optDouble(15),
+                    odometerEndKm = c.optDouble(16),
                 )
             }
         }
@@ -500,87 +513,80 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         return file
     }
 
+    fun exportTripJsonText(tripId: Long): String {
+        val trip = listTrips().firstOrNull { it.id == tripId } ?: error("Trip $tripId not found")
+        val entry = TripBundleEntry(
+            summary = trip,
+            samples = getSamples(tripId),
+            brakeEvents = getBrakeEvents(tripId),
+        )
+        return TripBackupCodec.encodeTripJson(entry)
+    }
+
+    fun exportAllTripsBackupJson(): String {
+        val entries = listTrips().map { trip ->
+            TripBundleEntry(
+                summary = trip,
+                samples = getSamples(trip.id),
+                brakeEvents = getBrakeEvents(trip.id),
+            )
+        }
+        return TripBackupCodec.encodeBackupBundle(entries)
+    }
+
     fun exportTripJson(context: Context, tripId: Long): File {
         val trip = listTrips().firstOrNull { it.id == tripId } ?: error("Trip $tripId not found")
-        val samples = getSamples(tripId)
-        val brakes = getBrakeEvents(tripId)
-        val root = JSONObject().apply {
-            put("id", trip.id)
-            put("started_ms", trip.startedMs)
-            put("ended_ms", trip.endedMs ?: JSONObject.NULL)
-            put("source", trip.source)
-            put("distance_km", trip.distanceKm)
-            put("fuel_l", trip.fuelL)
-            put("avg_l100", trip.avgL100 ?: JSONObject.NULL)
-            put("max_speed_kmh", trip.maxSpeedKmh)
-            put("max_ice_kw", trip.maxIceKw)
-            put("regen_brake_wh", trip.regenBrakeWh)
-            put("engine_charge_wh", trip.engineChargeWh)
-            put("avg_ice_eff_pct", trip.avgIceEffPct ?: JSONObject.NULL)
-            put("avg_hybrid_eff_pct", trip.avgHybridEffPct ?: JSONObject.NULL)
-            put("brake_events", JSONArray().apply {
-                for (b in brakes) {
-                    put(
-                        JSONObject().apply {
-                            put("timestamp_ms", b.timestampMs)
-                            put("start_speed_kmh", b.startSpeedKmh)
-                            put("duration_ms", b.durationMs)
-                            put("regen_share", b.regenShare)
-                        },
-                    )
-                }
-            })
-            put("samples", JSONArray().apply {
-                for (s in samples) {
-                    put(
-                        JSONObject().apply {
-                            put("t", s.timestampMs)
-                            put("speed_kmh", s.speedKmh ?: JSONObject.NULL)
-                            put("gps_speed_kmh", s.gpsSpeedKmh ?: JSONObject.NULL)
-                            put("gps_lat", s.gpsLat ?: JSONObject.NULL)
-                            put("gps_lon", s.gpsLon ?: JSONObject.NULL)
-                            put("gps_alt_m", s.gpsAltM ?: JSONObject.NULL)
-                            put("ice_rpm", s.iceRpm ?: JSONObject.NULL)
-                            put("ice_kw", s.iceKw ?: JSONObject.NULL)
-                            put("hv_kw", s.hvKw ?: JSONObject.NULL)
-                            put("soc_pct", s.socPct ?: JSONObject.NULL)
-                            put("bsfc", s.bsfc ?: JSONObject.NULL)
-                            put("ice_eff_pct", s.iceEffPct ?: JSONObject.NULL)
-                            put("hybrid_eff_pct", s.hybridEffPct ?: JSONObject.NULL)
-                            put("regen_brake_wh", s.regenBrakeWh ?: JSONObject.NULL)
-                            put("engine_charge_wh", s.engineChargeWh ?: JSONObject.NULL)
-                            put("coolant_c", s.coolantC ?: JSONObject.NULL)
-                            put("oil_c", s.oilC ?: JSONObject.NULL)
-                            put("catalyst_c", s.catalystC ?: JSONObject.NULL)
-                            put("warmup_stage", s.warmupStage ?: JSONObject.NULL)
-                            put("hv_max_c", s.hvMaxC ?: JSONObject.NULL)
-                            put("aux_v", s.auxV ?: JSONObject.NULL)
-                            put("aux_a", s.auxA ?: JSONObject.NULL)
-                            put("brake", s.brake)
-                            put("fuel_level_l", s.fuelLevelL ?: JSONObject.NULL)
-                            put("fuel_level_raw_l", s.fuelLevelRawL ?: JSONObject.NULL)
-                            put("fuel_reliable", s.fuelReliable ?: JSONObject.NULL)
-                            put("lateral_g", s.lateralG ?: JSONObject.NULL)
-                            put("longitudinal_g", s.longitudinalG ?: JSONObject.NULL)
-                            put("hv_boost_vl_v", s.hvBoostVlV ?: JSONObject.NULL)
-                            put("hv_boost_vh_v", s.hvBoostVhV ?: JSONObject.NULL)
-                            put("ac_kw", s.acKw ?: JSONObject.NULL)
-                            put("ambient_c", s.ambientC ?: JSONObject.NULL)
-                            put("cabin_c", s.cabinC ?: JSONObject.NULL)
-                            put("hv_win_kw", s.hvWinKw ?: JSONObject.NULL)
-                            put("hv_wout_kw", s.hvWoutKw ?: JSONObject.NULL)
-                            put("hv_delta_v", s.hvDeltaV ?: JSONObject.NULL)
-                            put("hv_max_r_mohm", s.hvMaxRMOhm ?: JSONObject.NULL)
-                            put("hv_intake_c", s.hvIntakeC ?: JSONObject.NULL)
-                            put("hv_fan_pct", s.hvFanPct ?: JSONObject.NULL)
-                        },
-                    )
-                }
-            })
-        }
         val file = exportFile(context, trip, "json")
-        file.writeText(root.toString(2))
+        file.writeText(exportTripJsonText(tripId), Charsets.UTF_8)
         return file
+    }
+
+    fun importTripsFromJson(jsonText: String): Int {
+        val decoded = TripBackupCodec.decodeTripsFromJson(jsonText)
+        val existingKeys = listTrips().map { it.startedMs to it.source }.toHashSet()
+        var imported = 0
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (entry in decoded) {
+                val s = entry.summary
+                val key = s.startedMs to s.source
+                if (!existingKeys.add(key)) continue
+                val newTripId = db.insertOrThrow(
+                    "trips",
+                    null,
+                    ContentValues().apply {
+                        put("started_ms", s.startedMs)
+                        if (s.endedMs != null) put("ended_ms", s.endedMs) else putNull("ended_ms")
+                        put("source", s.source)
+                        put("distance_km", s.distanceKm)
+                        put("fuel_l", s.fuelL)
+                        putNullable("avg_l100", s.avgL100)
+                        put("max_speed_kmh", s.maxSpeedKmh)
+                        put("max_ice_kw", s.maxIceKw)
+                        put("brake_events", s.brakeEvents)
+                        putNullable("avg_regen_share", s.avgRegenShare)
+                        put("regen_brake_wh", s.regenBrakeWh)
+                        put("engine_charge_wh", s.engineChargeWh)
+                        putNullable("avg_ice_eff_pct", s.avgIceEffPct)
+                        putNullable("avg_hybrid_eff_pct", s.avgHybridEffPct)
+                        putNullable("odometer_start_km", s.odometerStartKm)
+                        putNullable("odometer_end_km", s.odometerEndKm)
+                    },
+                )
+                for (b in entry.brakeEvents) {
+                    insertBrakeEvent(newTripId, b)
+                }
+                for (sample in entry.samples) {
+                    insertSample(newTripId, sample)
+                }
+                imported++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return imported
     }
 
     private fun exportFile(context: Context, trip: TripSummary, ext: String): File {
@@ -590,7 +596,7 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
     }
 
     private fun ContentValues.putNullable(key: String, value: Double?) {
-        if (value != null) put(key, value) else putNull(key)
+        if (value != null && value.isFinite()) put(key, value) else putNull(key)
     }
 
     private fun android.database.Cursor.optDouble(col: Int): Double? =
@@ -604,6 +610,6 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     private companion object {
         const val DB_NAME = "hybriddash_trips.db"
-        const val DB_VERSION = 4
+        const val DB_VERSION = 5
     }
 }

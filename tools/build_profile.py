@@ -105,6 +105,18 @@ SPEC = [
      {"COROLLAHYBRID_CABIN_T": "CABIN_C"}, "Cabin interior temperature."),
     (COROLLA, "7D2", "22", "15F8", None, None, "slow", "verified_2022", True,
      {"COROLLAHYBRID_12V_T": "AUX_TEMP_C"}, "12V battery temperature."),
+    (UX, "7D2", "22", "1061", None, None, "medium", "verified_2022", True,
+     {"UX_SHIFT": "SHIFT_GEAR"}, "Shift selector position (0=P, 2=R, 4=N, 6=D, 8=B)."),
+    (COROLLA, "7D2", "22", "106C", None, None, "slow", "verified_2022", True,
+     {"COROLLAHYBRID_HVBAT_SOC_MAX": "HV_SOC_MAX", "COROLLAHYBRID_HVBAT_SOC_MIN": "HV_SOC_MIN"},
+     "HV battery operating SOC window."),
+    (UX, "7D2", "22", "1FA6", None, None, "slow", "verified_2022", True,
+     {"UX_ODO_1FA6": "ODOMETER_KM"}, "Vehicle odometer in km."),
+    (UX, "7D2", "22", "15E5", None, None, "slow", "verified_2022", True,
+     {"UX_12V_CAP": "AUX_CAPACITY_AH"}, "12V battery nominal capacity in Ah."),
+    (UX, "7D2", "22", "15E8", None, None, "slow", "verified_2022", True,
+     {"UX_12V_AH_IN": "AUX_AH_IN", "UX_12V_AH_OUT": "AUX_AH_OUT", "UX_READY_HOURS": "READY_HOURS"},
+     "12V battery lifetime Ah in/out and READY hours."),
 
     # --- Alternates verified on MY2022: kept disabled to avoid duplicate polling ---
     (COROLLA, "7D2", "22", "1F9A", None, None, "fast", "verified_2022", False,

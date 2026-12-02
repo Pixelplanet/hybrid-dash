@@ -1,8 +1,12 @@
 package com.tomwi.hybriddash.data
 
+import android.content.Context
 import com.tomwi.hybriddash.core.domain.model.BrakeEvent
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
@@ -11,8 +15,12 @@ import kotlinx.coroutines.withContext
 /**
  * Records live telemetry samples (1 Hz), GPS coordinates, energy totals, and brake events into [TripDatabase].
  * Brief reconnects (`LinkState.ERROR`) keep the current trip open until stopped or disconnected.
+ * When finished, non-empty trips are backed up automatically to shared `Documents/HybridDash/`.
  */
-class TripRecorder(private val db: TripDatabase) {
+class TripRecorder(
+    private val db: TripDatabase,
+    private val context: Context? = null,
+) {
     private var activeTripId: Long? = null
     private var activeSource: String? = null
     private var lastSampleMs = 0L
@@ -29,6 +37,9 @@ class TripRecorder(private val db: TripDatabase) {
     private var engineChargeWh = 0.0
     private var avgIceEffPct: Double? = null
     private var avgHybridEffPct: Double? = null
+    private var odometerStartKm: Double? = null
+    private var odometerEndKm: Double? = null
+    private var sampleCount = 0
 
     suspend fun observe(states: Flow<HybridTelemetryState>) = withContext(Dispatchers.IO) {
         try {
@@ -60,12 +71,19 @@ class TripRecorder(private val db: TripDatabase) {
                     engineChargeWh = 0.0
                     avgIceEffPct = null
                     avgHybridEffPct = null
+                    odometerStartKm = null
+                    odometerEndKm = null
+                    sampleCount = 0
                 }
 
                 val tripId = activeTripId ?: return
                 lastLiveMs = now
                 state.speedKmh?.let { if (it > maxSpeedKmh) maxSpeedKmh = it }
                 state.iceKw?.let { if (it > maxIceKw) maxIceKw = it }
+                state.odometerKm?.let { odo ->
+                    if (odometerStartKm == null) odometerStartKm = odo
+                    odometerEndKm = odo
+                }
                 distanceKm = state.tripKm
                 fuelL = state.tripFuelL
                 avgL100 = state.avgL100
@@ -92,6 +110,7 @@ class TripRecorder(private val db: TripDatabase) {
 
                 if (now - lastSampleMs >= SAMPLE_INTERVAL_MS) {
                     lastSampleMs = now
+                    sampleCount++
                     db.insertSample(
                         tripId,
                         TripSample(
@@ -150,6 +169,8 @@ class TripRecorder(private val db: TripDatabase) {
                         engineChargeWh = engineChargeWh,
                         avgIceEffPct = avgIceEffPct,
                         avgHybridEffPct = avgHybridEffPct,
+                        odometerStartKm = odometerStartKm,
+                        odometerEndKm = odometerEndKm,
                     )
                 }
             }
@@ -177,7 +198,28 @@ class TripRecorder(private val db: TripDatabase) {
             engineChargeWh = engineChargeWh,
             avgIceEffPct = avgIceEffPct,
             avgHybridEffPct = avgHybridEffPct,
+            odometerStartKm = odometerStartKm,
+            odometerEndKm = odometerEndKm,
         )
+        val ctx = context
+        if (ctx != null && (distanceKm > 0.05 || brakeCount > 0 || sampleCount >= 5)) {
+            runCatching {
+                val tripJson = db.exportTripJsonText(tripId)
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(endMs))
+                TripBackupStore.saveBackupFile(
+                    context = ctx,
+                    fileName = "hybriddash-trip-$tripId-$stamp.json",
+                    mimeType = "application/json",
+                    content = tripJson,
+                )
+                TripBackupStore.saveBackupFile(
+                    context = ctx,
+                    fileName = TripBackupStore.ALL_TRIPS_FILE,
+                    mimeType = "application/json",
+                    content = db.exportAllTripsBackupJson(),
+                )
+            }
+        }
     }
 
     companion object {

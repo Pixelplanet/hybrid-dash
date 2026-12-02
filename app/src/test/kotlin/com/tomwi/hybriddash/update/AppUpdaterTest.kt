@@ -43,4 +43,33 @@ class AppUpdaterTest {
         val pers = AppUpdater.parseReleaseJson(json, "personal")
         assertEquals("app-personal-debug.apk", pers.asset!!.name)
     }
+
+    @Test fun `parseReleaseJson matches versioned HybridDash apk filenames`() {
+        val json = """
+            {
+              "tag_name": "v0.4.0",
+              "body": "Versioned APKs and persistent backups",
+              "assets": [
+                {
+                  "name": "HybridDash-personal-v0.4.0.apk",
+                  "size": 12600000,
+                  "url": "https://api.github.com/repos/Pixelplanet/hybrid-dash/releases/assets/201",
+                  "browser_download_url": "https://github.com/Pixelplanet/hybrid-dash/releases/download/v0.4.0/HybridDash-personal-v0.4.0.apk"
+                },
+                {
+                  "name": "HybridDash-public-v0.4.0.apk",
+                  "size": 11300000,
+                  "url": "https://api.github.com/repos/Pixelplanet/hybrid-dash/releases/assets/202",
+                  "browser_download_url": "https://github.com/Pixelplanet/hybrid-dash/releases/download/v0.4.0/HybridDash-public-v0.4.0.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val pub = AppUpdater.parseReleaseJson(json, "public")
+        assertEquals("HybridDash-public-v0.4.0.apk", pub.asset!!.name)
+
+        val pers = AppUpdater.parseReleaseJson(json, "personal")
+        assertEquals("HybridDash-personal-v0.4.0.apk", pers.asset!!.name)
+    }
 }

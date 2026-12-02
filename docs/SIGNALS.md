@@ -32,6 +32,7 @@ Verified against real captures on VIN `SB1Z53BE00E096108` (2022 Toyota Corolla H
 | `7DF -> 7E8` | `01 10` | `MAF_GS` | `g/s` | Mass air flow fallback if `01 9D` is unavailable |
 | `7DF -> 7E8` | `01 42` | `AUX_V` | `V` (`14.2–14.4` READY, `10.4` IG-ON) | 12 V bus voltage seen by ECM |
 | `7D2 -> 7DA` | `22 106E` | `AC_KW` | `kW` (`0..2+`) | High-voltage A/C compressor power draw |
+| `7D2 -> 7DA` | `22 1061` | `SHIFT_GEAR` | `P/R/N/D/B` | Current gear selector position (`0=P`, `2=R`, `4=N`, `6=D`, `8=B`) |
 | `7D2 -> 7DA` | `22 15F7` | `AUX_CURRENT_A` | `A` (`+1.8` READY, `-56.3` IG-ON) | 12 V battery post sensor (`+` charging, `-` discharging) |
 | `7D2 -> 7DA` | `22 1076` | `READY_STATE` | `0/1` | `1` = READY (DC-DC active), `0` = IG-ON / ACC (DC-DC off) |
 | `7B0 -> 7B8` | `21 47` | `LATERAL_G`, `LONGITUDINAL_G` | `g` (`-2.5..+2.5`) | 2-axis accelerometer; gates fuel float anti-slosh filter when car is level (`\|g\| <= 0.04`) |
@@ -61,6 +62,10 @@ Verified against real captures on VIN `SB1Z53BE00E096108` (2022 Toyota Corolla H
 | `700 -> 708` | `22 1074` | `OIL_PRESSURE_KPA` | `kPa` (`~103+`) | Engine oil pressure |
 | `7C4 -> 7CC` | `21 21` | `CABIN_C` | `°C` | Cabin interior temperature sensor |
 | `7D2 -> 7DA` | `22 15F8` | `AUX_TEMP_C` | `°C` (`-2.1..0`) | 12 V battery temperature |
+| `7D2 -> 7DA` | `22 106C` | `HV_SOC_MIN`, `HV_SOC_MAX` | `%` (`58..68`) | HV battery operating SOC window min / max |
+| `7D2 -> 7DA` | `22 1FA6` | `ODOMETER_KM` | `km` | Vehicle odometer reading |
+| `7D2 -> 7DA` | `22 15E5` | `AUX_CAPACITY_AH` | `Ah` (`45.0`) | 12 V battery nominal capacity |
+| `7D2 -> 7DA` | `22 15E8` | `AUX_AH_IN`, `AUX_AH_OUT`, `READY_HOURS` | `Ah`, `h` | 12 V lifetime Ah in/out and total READY operating hours |
 
 ### Verified Alternates (disabled in live polling to avoid duplicate bus traffic)
 - `7D2 22 1F9A` (alt HV V/A), `7D2 22 1F5B` (alt HV SOC), `7D2 22 1069` (confirmed torque-scale regen `0..-175`, ~3× `MG2_TQ`, not kW).
@@ -94,14 +99,7 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
 - **Chassis & Dynamics (`7B0`):** 4× individual wheel speeds (`21 03` / `7D2 22 1075`), lateral & longitudinal G-force / yaw rate / steering angle (`21 47`), deceleration (`21 05`), wheel acceleration (`21 42`), ABS/VSC/TRAC intervention flags (`21 5A`, `21 5F`), brake warning flags (`21 3D`).
 - **Engine Internals (`700`):** electric water pump RPM (`22 1043` / `2827`), radiator fan duty (`22 1046`), high/low fuel rail pressure (`22 1F6D`, `22 10CD`), knock feedback & learned knock (`22 105C`), per-cylinder misfires (`22 10A5`, `22 10A7`), VVT-iE intake/exhaust angles (`22 106F`, `1071`, `1087`, `1088`), injector pulse (`22 1018`), DPF/GPF diff pressure (`22 1F7A`), `CATEMP12` (`22 1F3E`), ECU internal temp (`22 105E`).
 - **Climate (`7C4`):** A/C compressor actual/target RPM (`21 49`, `21 4A`), blower speed level (`21 3C`), evaporator fin thermistor (`21 4B`), air mix/outlet/inlet servo positions (`21 41`, `21 43`, `21 44`).
-- **Hybrid / Battery / Vehicle (`7D2`):** odometer (`22 1FA6`, `22 0103`), shift position (`22 1061`), HV SOC min/max window (`22 106C`), 12 V battery capacity & lifetime Ah in/out + READY hours (`22 15E5`, `22 15E8`), voltage before SMR (`22 107E`), key cycle counter (`22 0102`), dual accel pedal sensors (`22 1F49`, `22 1F4A`).
-- **HV Battery Pack Health & Cell Blocks (`7D2`, verified 2026-12-02 in `reference/captures/capture-missing_pids-20261202-161215.json`):**
-  - `22 1809`: 10 NiMH block voltages (`raw × 5 / 4096` V; 5×12-cell blocks `17.27–17.37 V` + 5×24-cell blocks `34.50–34.70 V` = 180 cells total, sum `259.61 V`).
-  - `22 180A`: Block summary (`count=10`, `min_idx=4` [Block 5], `max_idx=9` [Block 10], normalized 12-cell `min_v=17.250 V`, `max_v=17.369 V`, `ΔV=0.120 V`).
-  - `22 1813`: 10 block internal resistances (`1 mΩ/LSB`, observed `22–23 mΩ` across all 10 blocks).
-  - `22 180B`: HV battery intake air temperature (`7.77 °C`, same 16-bit formula as `22 1814`).
-  - `22 1807`: HV battery charge/discharge power limits (`Win` / `Wout`, `(raw - 32768) × 0.01 kW`, observed `-26.55 kW` / `+14.70 kW` at `8 °C`).
-  - `22 181D`: HV battery pack current (`(raw - 32768) × 0.01 A`, observed `-11.80 A`, matching `01 9A`).
+- **Hybrid / Battery / Vehicle (`7D2`):** secondary odometer (`22 0103`), voltage before SMR (`22 107E`), key cycle counter (`22 0102`), dual accel pedal sensors (`22 1F49`, `22 1F4A`), `22 181D` HV pack current (matches `01 9A`), plus already-promoted HV block/limit (`1807`, `1809`, `180A`, `180B`, `1813`), gear (`1061`), odometer (`1FA6`), SOC window (`106C`), and 12 V health (`15E5`, `15E8`) PIDs in Section 1.
 - **TPMS (`750:2A -> 758`, framing verified 2026-12-02):**
   - Requires extended addressing `ATCEA2A` + `ATTA2A` (ECU echoes byte 0 = `2A`, ignoring `F1`).
   - Sensor IDs: `21 10` (`09E09062`), `21 11` (`09E0E73E`), `21 12` (`09E0E6CF`), `21 13` (`00000000` unmounted/spare).

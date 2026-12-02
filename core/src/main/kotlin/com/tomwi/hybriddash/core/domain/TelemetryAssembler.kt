@@ -235,6 +235,16 @@ class TelemetryAssembler(
         val woutKw = get(HV_WOUT_KW)
         val dischargeLimited = hvKw != null && woutKw != null && woutKw > 0.5 && hvKw >= woutKw * 0.85
         val chargeLimited = hvKw != null && winKw != null && winKw < -0.5 && hvKw <= winKw * 0.85
+        val shiftGear = get(SHIFT_GEAR)?.toInt()?.let { code ->
+            when (code) {
+                0 -> "P"
+                2 -> "R"
+                4 -> "N"
+                6 -> "D"
+                8 -> "B"
+                else -> code.toString()
+            }
+        }
 
         val hvBatteryHealth = HvBatteryHealth(
             blocks = blocks,
@@ -248,6 +258,8 @@ class TelemetryAssembler(
             maxResistanceMOhm = resistances.maxOrNull(),
             maxChargeKw = winKw,
             maxDischargeKw = woutKw,
+            socMinPct = get(HV_SOC_MIN),
+            socMaxPct = get(HV_SOC_MAX),
             intakeAirC = hvIntake,
             packTemp1C = hvTemp1,
             packTemp2C = hvTemp2,
@@ -309,6 +321,12 @@ class TelemetryAssembler(
             fuelLevelReliable = fuelLevelReliable,
             lateralG = latG,
             longitudinalG = lngG,
+            odometerKm = get(ODOMETER_KM),
+            shiftGear = shiftGear,
+            auxCapacityAh = get(AUX_CAPACITY_AH),
+            auxAhIn = get(AUX_AH_IN),
+            auxAhOut = get(AUX_AH_OUT),
+            readyHours = get(READY_HOURS),
             hvFanPct = get(HV_FAN_PCT),
             hvBattery = hvBatteryHealth,
             temps = Temperatures(

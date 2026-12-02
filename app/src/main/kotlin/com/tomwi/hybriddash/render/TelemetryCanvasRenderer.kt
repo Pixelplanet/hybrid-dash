@@ -244,9 +244,16 @@ class TelemetryCanvasRenderer {
         val spdVal = s.speedKmh?.let { "%.0f km/h".format(Locale.US, it) } ?: "-- km/h"
         drawFlowNode(c, wheelsBox, "WHEELS", spdVal, p.text, p)
 
+        val hb = s.hvBattery
+        val hvLimited = hb.dischargeLimited || hb.chargeLimited
         val hvSub = s.hvKw?.let { "%+.1f kW".format(Locale.US, it) } ?: "-- kW"
-        val hvAccent = if ((s.hvKw ?: 0.0) < -0.3) GREEN else AQUA
-        drawFlowNode(c, hvBox, "HV ${num(s.socPct, 0, "%")}", hvSub, hvAccent, p)
+        val hvAccent = when {
+            hvLimited -> YELLOW
+            (s.hvKw ?: 0.0) < -0.3 -> GREEN
+            else -> AQUA
+        }
+        val hvTitle = if (hvLimited) "HV ${num(s.socPct, 0, "%")} · LIM" else "HV ${num(s.socPct, 0, "%")}"
+        drawFlowNode(c, hvBox, hvTitle, hvSub, hvAccent, p)
 
         val rpmText = when {
             s.evMode -> "EV"
@@ -513,6 +520,19 @@ class TelemetryCanvasRenderer {
 
     private fun drawThermalWide(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette) {
         val t = s.temps
+        val hb = s.hvBattery
+        val dvStr = hb.deltaV?.let { "%.2fV".format(Locale.US, it) } ?: "--"
+        val rStr = hb.maxResistanceMOhm?.let { "%.0fmΩ".format(Locale.US, it) } ?: "--"
+        val winStr = hb.maxChargeKw?.let { "%.0f".format(Locale.US, it) } ?: "--"
+        val woutStr = hb.maxDischargeKw?.let { "+%.0f".format(Locale.US, it) } ?: "--"
+        val limCol = if (hb.dischargeLimited || hb.chargeLimited) YELLOW else AQUA
+        val dvCol = when {
+            hb.deltaV == null -> p.dim
+            hb.deltaV!! >= 0.4 -> RED
+            hb.deltaV!! >= 0.2 -> YELLOW
+            else -> GREEN
+        }
+        val fanInStr = "${num(t.hvIntakeC, 0, "°")} · ${s.hvFanPct?.let { "%.0f%%".format(Locale.US, it) } ?: "--"}"
         val cells = listOf(
             Triple("Coolant", num(t.coolantC, 0, "°C"), thermalColor(t.coolantC, 50.0, 98.0, 105.0, p)),
             Triple("Engine oil", num(t.oilC, 0, "°C"), thermalColor(t.oilC, 50.0, 105.0, 118.0, p)),
@@ -522,8 +542,10 @@ class TelemetryCanvasRenderer {
             Triple("Gen inverter", num(t.inverterGeneratorC, 0, "°C"), thermalColor(t.inverterGeneratorC, 10.0, 75.0, 90.0, p)),
             Triple("Boost conv", num(t.boostConverterC, 0, "°C"), thermalColor(t.boostConverterC, 10.0, 75.0, 90.0, p)),
             Triple("Inv coolant", num(t.inverterCoolantC, 0, "°C"), thermalColor(t.inverterCoolantC, 10.0, 60.0, 70.0, p)),
-            Triple("HV batt max", num(t.hvMaxC, 0, "°C"), thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)),
-            Triple("HV batt min", num(t.hvMinC, 0, "°C"), thermalColor(t.hvMinC, 10.0, 38.0, 46.0, p)),
+            Triple("HV max / min", "${num(t.hvMaxC, 0, "°")}/${num(t.hvMinC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)),
+            Triple("HV in / fan", fanInStr, if ((s.hvFanPct ?: 0.0) > 60.0) YELLOW else AQUA),
+            Triple("HV ΔV / R", "$dvStr · $rStr", dvCol),
+            Triple("HV Win/Wout", "$winStr/$woutStr kW", limCol),
             Triple("12 V", format12V(s), if (s.dcdcActive == false) RED else GREEN),
             Triple("Fuel tank", num(s.fuelLevelL, 1, "L"), if ((s.fuelLevelL ?: 20.0) <= 7.0) RED else AQUA),
         )
@@ -535,7 +557,7 @@ class TelemetryCanvasRenderer {
             val left = b.left + colIdx * b.width / 2
             val y = b.top + rowIdx * rowH + rowH * 0.68f
             label(c, name, left + b.width * 0.02f, y, rowH * 0.40f, p.dim, Paint.Align.LEFT)
-            label(c, value, left + b.width * 0.46f, y, rowH * 0.50f, col, Paint.Align.RIGHT)
+            label(c, value, left + b.width * 0.46f, y, rowH * 0.46f, col, Paint.Align.RIGHT)
             if (rowIdx < rows - 1) {
                 stroke.color = p.border
                 stroke.strokeWidth = 1f
@@ -546,19 +568,25 @@ class TelemetryCanvasRenderer {
 
     private fun drawThermalCompact(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette) {
         val t = s.temps
+        val hb = s.hvBattery
+        val dvStr = hb.deltaV?.let { "%.2fV".format(Locale.US, it) } ?: "--"
+        val rStr = hb.maxResistanceMOhm?.let { "%.0fmΩ".format(Locale.US, it) } ?: "--"
+        val winStr = hb.maxChargeKw?.let { "%.0f".format(Locale.US, it) } ?: "--"
+        val woutStr = hb.maxDischargeKw?.let { "+%.0f".format(Locale.US, it) } ?: "--"
         val cells = listOf(
             Triple("Coolant", num(t.coolantC, 0, "°C"), thermalColor(t.coolantC, 50.0, 98.0, 105.0, p)),
             Triple("Engine oil", num(t.oilC, 0, "°C"), thermalColor(t.oilC, 50.0, 105.0, 118.0, p)),
             Triple("Transaxle oil", num(t.transaxleOilC, 0, "°C"), thermalColor(t.transaxleOilC, 15.0, 85.0, 100.0, p)),
             Triple("MG2 inverter", num(t.inverterMotorC, 0, "°C"), thermalColor(t.inverterMotorC, 10.0, 75.0, 90.0, p)),
-            Triple("HV batt max", num(t.hvMaxC, 0, "°C"), thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)),
-            Triple("HV batt min", num(t.hvMinC, 0, "°C"), thermalColor(t.hvMinC, 10.0, 38.0, 46.0, p)),
+            Triple("HV max / in", "${num(t.hvMaxC, 0, "°")}/${num(t.hvIntakeC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)),
+            Triple("HV ΔV / R", "$dvStr · $rStr", if ((hb.deltaV ?: 0.0) >= 0.2) YELLOW else GREEN),
+            Triple("HV Win/Wout", "$winStr/$woutStr kW", if (hb.dischargeLimited || hb.chargeLimited) YELLOW else AQUA),
             Triple("12 V", format12V(s), if (s.dcdcActive == false) RED else GREEN),
             Triple("Fuel tank", num(s.fuelLevelL, 1, "L"), if ((s.fuelLevelL ?: 20.0) <= 7.0) RED else AQUA),
         )
         val rowH = b.height / cells.size
         val labelSize = minOf(rowH * 0.46f, b.width * 0.062f)
-        val valueSize = minOf(rowH * 0.52f, b.width * 0.064f)
+        val valueSize = minOf(rowH * 0.50f, b.width * 0.060f)
         cells.forEachIndexed { i, (name, value, col) ->
             val y = b.top + i * rowH + rowH * 0.72f
             label(c, name, b.left + b.width * 0.03f, y, labelSize, p.dim, Paint.Align.LEFT)

@@ -97,6 +97,17 @@ class ObdDecodingTest {
         assertEquals(23.0, decode("7D2.221813", res1813, SignalRole.HV_BLK_R_1)!!, 0.01)
         assertEquals(22.0, decode("7D2.221813", res1813, SignalRole.HV_BLK_R_5)!!, 0.01)
         assertEquals(23.0, decode("7D2.221813", res1813, SignalRole.HV_BLK_R_10)!!, 0.01)
+
+        // Newly enabled MY2022 7D2 PIDs (shift, SOC window, odometer, 12V lifetime health)
+        assertEquals(68.0, decode("7D2.22106C", "7DA0662106C758874", SignalRole.HV_SOC_MAX)!!, 0.01)
+        assertEquals(58.0, decode("7D2.22106C", "7DA0662106C758874", SignalRole.HV_SOC_MIN)!!, 0.01)
+        assertEquals(0.0, decode("7D2.221061", "7DA056210610001", SignalRole.SHIFT_GEAR)!!, 0.01)
+        assertEquals(26888.2, decode("7D2.221FA6", "7DA07621FA600041A52", SignalRole.ODOMETER_KM)!!, 0.1)
+        assertEquals(45.0, decode("7D2.2215E5", "7DA046215E55A", SignalRole.AUX_CAPACITY_AH)!!, 0.01)
+        val aux15E8 = "7DA10146215E800003B\r7DA21280000047C5757\r7DA22005D000009D5EE"
+        assertEquals(1514.4, decode("7D2.2215E8", aux15E8, SignalRole.AUX_AH_IN)!!, 0.1)
+        assertEquals(114.8, decode("7D2.2215E8", aux15E8, SignalRole.AUX_AH_OUT)!!, 0.1)
+        assertEquals(93.0, decode("7D2.2215E8", aux15E8, SignalRole.READY_HOURS)!!, 0.1)
     }
 
     @Test fun `client hardens protocol fallback, 7DF filter clearing, and explicit flow control`() = runTest {

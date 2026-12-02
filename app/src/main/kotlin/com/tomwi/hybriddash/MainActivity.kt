@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tomwi.hybriddash.core.domain.model.BsfcBand
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
+import com.tomwi.hybriddash.data.TripBackupStore
 import com.tomwi.hybriddash.data.TripSample
 import com.tomwi.hybriddash.data.TripSummary
 import com.tomwi.hybriddash.obd.BondedDevice
@@ -144,6 +145,16 @@ class MainActivity : ComponentActivity() {
                 var permVersion by remember { mutableIntStateOf(0) }
                 var showPicker by remember { mutableStateOf(false) }
                 var pendingAdapterSelect by rememberSaveable { mutableStateOf(false) }
+                var discoveredUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
+
+                LaunchedEffect(config.githubToken) {
+                    val res = AppUpdater.checkLatestRelease(
+                        flavor = BuildConfig.FLAVOR,
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        githubToken = config.githubToken,
+                    )
+                    discoveredUpdate = (res as? UpdateCheckResult.UpdateAvailable)?.release
+                }
 
                 val btGranted = remember(permVersion) { hasBluetoothConnectPermission(this@MainActivity) }
                 val notifGranted = remember(permVersion) { hasPostNotificationsPermission(this@MainActivity) }
@@ -209,6 +220,12 @@ class MainActivity : ComponentActivity() {
                                     )
                                     PhoneTab.entries.forEach { tab ->
                                         val selected = activeTab == tab
+                                        val hasUpdateBadge = tab == PhoneTab.ADAPTER && discoveredUpdate != null
+                                        val iconTint = when {
+                                            hasUpdateBadge -> CockpitColors.Emerald
+                                            selected -> CockpitColors.Cyan
+                                            else -> CockpitColors.TextMuted
+                                        }
                                         NavigationBarItem(
                                             selected = selected,
                                             onClick = { activeTab = tab },
@@ -216,10 +233,17 @@ class MainActivity : ComponentActivity() {
                                             icon = {
                                                 CockpitNavIcon(
                                                     kind = tab.icon,
-                                                    tint = if (selected) CockpitColors.Cyan else CockpitColors.TextMuted,
+                                                    tint = iconTint,
                                                 )
                                             },
-                                            label = { Text(tab.title, fontSize = 11.sp, maxLines = 1) },
+                                            label = {
+                                                Text(
+                                                    text = if (hasUpdateBadge) "${tab.title} •" else tab.title,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    color = if (hasUpdateBadge) CockpitColors.Emerald else Color.Unspecified,
+                                                )
+                                            },
                                         )
                                     }
                                 }
@@ -249,6 +273,8 @@ class MainActivity : ComponentActivity() {
                                     btGranted = btGranted,
                                     notifGranted = notifGranted,
                                     locGranted = locGranted,
+                                    initialAvailableRelease = discoveredUpdate,
+                                    onUpdateDiscovered = { discoveredUpdate = it },
                                     onSelectAdapter = {
                                         if (!btGranted) {
                                             pendingAdapterSelect = true
@@ -577,7 +603,17 @@ private fun DashboardTab(
 
         // 5) Speed & Trip card
         CockpitCard {
-            SectionHeader("Speed & Trip", icon = SectionIconKind.SPEED)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SectionHeader("Speed & Trip", icon = SectionIconKind.SPEED, modifier = Modifier.weight(1f))
+                state.shiftGear?.let { gear ->
+                    val gearCol = when (gear) {
+                        "R" -> CockpitColors.Amber
+                        "D", "B" -> CockpitColors.Emerald
+                        else -> CockpitColors.Cyan
+                    }
+                    StatusPill("Gear $gear", gearCol)
+                }
+            }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TabularMetric("OBD / GPS", "${fmt(state.speedKmh, 0, "")}/${fmt(state.gpsSpeedKmh, 0, "")}", "km/h", modifier = Modifier.weight(1.1f))
@@ -593,6 +629,19 @@ private fun DashboardTab(
                     "km · ${"%.2f".format(Locale.US, state.tripFuelL)} L",
                     modifier = Modifier.weight(1.2f),
                 )
+            }
+            state.odometerKm?.let { odo ->
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Odometer", color = CockpitColors.TextSecondary, fontSize = 12.sp)
+                    Text(
+                        "%.1f km".format(Locale.US, odo),
+                        color = CockpitColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
             }
         }
 
@@ -756,6 +805,30 @@ private fun HealthTab(state: HybridTelemetryState) {
                             style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
+                    if (state.auxCapacityAh != null || state.readyHours != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("12 V Capacity / READY", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                            Text(
+                                "${fmt(state.auxCapacityAh, 1, "Ah")} · ${state.readyHours?.let { "%.0f h".format(Locale.US, it) } ?: "--"}",
+                                color = CockpitColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    }
+                    if (state.auxAhIn != null || state.auxAhOut != null) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("12 V Lifetime Ah In / Out", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                            Text(
+                                "${state.auxAhIn?.let { "%.0f".format(Locale.US, it) } ?: "--"} / ${state.auxAhOut?.let { "%.0f Ah".format(Locale.US, it) } ?: "--"}",
+                                color = CockpitColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -800,6 +873,23 @@ private fun TripsTab(app: HybridApp, context: Context) {
         trips = withContext(Dispatchers.IO) { app.tripDatabase.listTrips() }
     }
 
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read selected file")
+                }
+                val added = withContext(Dispatchers.IO) { app.tripDatabase.importTripsFromJson(text) }
+                reload()
+                statusMsg = if (added > 0) "Imported $added trip(s)." else "No new trips found (duplicates skipped)."
+            } catch (t: Throwable) {
+                statusMsg = "Import failed: ${t.message ?: t::class.java.simpleName}"
+            }
+        }
+    }
+
     LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -813,6 +903,45 @@ private fun TripsTab(app: HybridApp, context: Context) {
                 Text("Refresh")
             }
         }
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                enabled = trips.isNotEmpty(),
+                onClick = {
+                    scope.launch {
+                        try {
+                            val savedPath = withContext(Dispatchers.IO) {
+                                val json = app.tripDatabase.exportAllTripsBackupJson()
+                                TripBackupStore.saveBackupFile(
+                                    context = context,
+                                    fileName = TripBackupStore.ALL_TRIPS_FILE,
+                                    mimeType = "application/json",
+                                    content = json,
+                                )
+                            }
+                            statusMsg = "Backed up all trips to $savedPath"
+                        } catch (t: Throwable) {
+                            statusMsg = "Backup failed: ${t.message ?: t::class.java.simpleName}"
+                        }
+                    }
+                },
+            ) { Text("Backup All") }
+            OutlinedButton(
+                enabled = trips.isNotEmpty(),
+                onClick = {
+                    scope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            TripBackupStore.writeShareBackupFile(context, app.tripDatabase.exportAllTripsBackupJson())
+                        }
+                        shareExport(context, file, "application/json")
+                        statusMsg = "Shared ${file.name}"
+                    }
+                },
+            ) { Text("Share All") }
+            OutlinedButton(
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            ) { Text("Import Backup") }
+        }
         statusMsg?.let {
             Spacer(Modifier.height(4.dp))
             Text(it, fontSize = 12.sp, color = CockpitColors.Cyan)
@@ -820,7 +949,11 @@ private fun TripsTab(app: HybridApp, context: Context) {
         Spacer(Modifier.height(10.dp))
         if (trips.isEmpty()) {
             CockpitCard {
-                Text("No trips recorded yet. Live sessions log automatically.", color = CockpitColors.TextSecondary, fontSize = 13.sp)
+                Text(
+                    "No trips recorded yet. Live drives auto-save here and back up to Documents/HybridDash/. Use Import Backup to restore prior exports.",
+                    color = CockpitColors.TextSecondary,
+                    fontSize = 13.sp,
+                )
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -842,9 +975,14 @@ private fun TripsTab(app: HybridApp, context: Context) {
                             style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                         Spacer(Modifier.height(2.dp))
+                        val odoPart = if (trip.odometerStartKm != null && trip.odometerEndKm != null) {
+                            " · Odo %.0f→%.0f km".format(Locale.US, trip.odometerStartKm, trip.odometerEndKm)
+                        } else {
+                            ""
+                        }
                         Text(
                             "Regen ${formatEnergyText(trip.regenBrakeWh)} · ICE→HV ${formatEnergyText(trip.engineChargeWh)} · " +
-                                "ICE η ${pctStr(trip.avgIceEffPct)} · Hybrid η ${pctStr(trip.avgHybridEffPct)}",
+                                "ICE η ${pctStr(trip.avgIceEffPct)} · Hybrid η ${pctStr(trip.avgHybridEffPct)}$odoPart",
                             fontSize = 12.sp,
                             color = CockpitColors.TextMuted,
                             style = TextStyle(fontFeatureSettings = "tnum"),
@@ -911,6 +1049,8 @@ private fun AdapterTab(
     btGranted: Boolean,
     notifGranted: Boolean,
     locGranted: Boolean,
+    initialAvailableRelease: ReleaseInfo?,
+    onUpdateDiscovered: (ReleaseInfo?) -> Unit,
     onSelectAdapter: () -> Unit,
     onRequestNotif: () -> Unit,
     onRequestLocation: () -> Unit,
@@ -920,11 +1060,21 @@ private fun AdapterTab(
 ) {
     val scope = rememberCoroutineScope()
     var tokenInput by rememberSaveable(config.githubToken) { mutableStateOf(config.githubToken) }
+    var showTokenField by remember { mutableStateOf(config.githubToken.isNotBlank()) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var downloadingUpdate by remember { mutableStateOf(false) }
     var downloadPct by remember { mutableIntStateOf(0) }
-    var updateStatus by remember { mutableStateOf<String?>(null) }
-    var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var updateStatus by remember(initialAvailableRelease) {
+        mutableStateOf(
+            initialAvailableRelease?.let { rel ->
+                rel.asset?.let { asset ->
+                    val mb = asset.sizeBytes / (1024.0 * 1024.0)
+                    "New version ${rel.tag} ready (${asset.name}, %.1f MB)".format(Locale.US, mb)
+                } ?: "Release ${rel.tag} found, but no ${BuildConfig.FLAVOR} APK asset attached."
+            },
+        )
+    }
+    var availableRelease by remember(initialAvailableRelease) { mutableStateOf(initialAvailableRelease) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
 
     Column(
@@ -994,24 +1144,28 @@ private fun AdapterTab(
         CockpitCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("App Updates (GitHub)")
-                StatusPill("v${BuildConfig.VERSION_NAME}", CockpitColors.Cyan)
+                StatusPill(
+                    text = availableRelease?.let { "Update ${it.tag}" } ?: "v${BuildConfig.VERSION_NAME}",
+                    color = if (availableRelease != null) CockpitColors.Emerald else CockpitColors.Cyan,
+                )
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "Checks github.com/${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME} Releases. " +
-                    "Leave token blank for public releases or enter a read-only GitHub PAT while the repo is private.",
+                "Checks github.com/${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME} Releases (public — no token needed).",
                 color = CockpitColors.TextSecondary,
                 fontSize = 12.sp,
             )
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = tokenInput,
-                onValueChange = { tokenInput = it },
-                label = { Text("GitHub Token (optional, stored locally)") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (showTokenField) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = tokenInput,
+                    onValueChange = { tokenInput = it },
+                    label = { Text("GitHub Token (optional, stored locally)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1035,6 +1189,7 @@ private fun AdapterTab(
                             ) {
                                 is UpdateCheckResult.UpdateAvailable -> {
                                     availableRelease = res.release
+                                    onUpdateDiscovered(res.release)
                                     val asset = res.release.asset
                                     updateStatus = if (asset != null) {
                                         val mb = asset.sizeBytes / (1024.0 * 1024.0)
@@ -1044,6 +1199,7 @@ private fun AdapterTab(
                                     }
                                 }
                                 is UpdateCheckResult.UpToDate -> {
+                                    onUpdateDiscovered(null)
                                     updateStatus = "Up to date (latest: ${res.latestTag})"
                                 }
                                 is UpdateCheckResult.Error -> {
@@ -1099,14 +1255,25 @@ private fun AdapterTab(
                         )
                     }
                 }
+                TextButton(onClick = { showTokenField = !showTokenField }) {
+                    Text(if (showTokenField) "Hide token" else "Private token")
+                }
             }
             if (downloadingUpdate) {
                 Spacer(Modifier.height(8.dp))
                 LinearMeterBar(fraction = downloadPct / 100f, color = CockpitColors.Cyan)
             }
+            availableRelease?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "What's New (${availableRelease?.tag}):\n$notes",
+                    color = CockpitColors.TextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
             updateStatus?.let { msg ->
                 Spacer(Modifier.height(8.dp))
-                Text(msg, color = CockpitColors.TextSecondary, fontSize = 12.sp)
+                Text(msg, color = CockpitColors.TextPrimary, fontSize = 12.sp)
             }
         }
     }
