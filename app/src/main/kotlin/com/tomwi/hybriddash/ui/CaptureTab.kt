@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tomwi.hybriddash.HybridApp
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
+import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.obd.probe.ObdProbeRunner
 import com.tomwi.hybriddash.core.obd.probe.ProbeEntry
 import com.tomwi.hybriddash.core.obd.probe.ProbePreset
@@ -50,6 +51,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,12 +138,19 @@ fun CaptureTab(
                 reloadFiles()
                 val okCount = report.entries.count { it.outcome == "data" }
                 val where = mirrorPath ?: outFile.name
-                progressText = "Done: $okCount/${report.entries.size} answered · saved $where"
+                progressText = "Done: $okCount/${report.entries.size} answered · saved $where · live telemetry resumed"
             } catch (t: Throwable) {
                 errorText = t.message ?: t::class.java.simpleName
                 progressText = null
             } finally {
                 running = false
+                if (pausedTelemetry) {
+                    pausedTelemetry = false
+                    withContext(NonCancellable) {
+                        delay(400)
+                        app.restartSession()
+                    }
+                }
             }
         }
     }
@@ -257,7 +266,7 @@ fun CaptureTab(
             }
         }
 
-        if (pausedTelemetry && !running) {
+        if (!running && !adapterMissing && state.link == LinkState.DISCONNECTED) {
             OutlinedButton(
                 onClick = {
                     pausedTelemetry = false
@@ -265,7 +274,7 @@ fun CaptureTab(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Resume Live Telemetry")
+                Text("Reconnect Live Telemetry")
             }
         }
 

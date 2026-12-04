@@ -545,7 +545,7 @@ class TelemetryCanvasRenderer {
             add(Triple("HV max / min", "${num(t.hvMaxC, 0, "°")}/${num(t.hvMinC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)))
             add(Triple("HV in / fan", fanInStr, if ((s.hvFanPct ?: 0.0) > 60.0) YELLOW else AQUA))
             add(Triple("HV ΔV / R", "$dvStr · $rStr", dvCol))
-            add(Triple("HV Win/Wout", "$winStr/$woutStr kW", limCol))
+            add(Triple("Batt Limits", "$winStr/$woutStr kW", limCol))
             if (s.tpms.hasData) {
                 val tpCol = when {
                     s.tpms.tires.any { it.pressureBar != null && it.pressureBar!! <= (it.thresholdBar ?: 1.91) } -> RED
@@ -591,7 +591,7 @@ class TelemetryCanvasRenderer {
             add(Triple("MG2 inverter", num(t.inverterMotorC, 0, "°C"), thermalColor(t.inverterMotorC, 10.0, 75.0, 90.0, p)))
             add(Triple("HV max / in", "${num(t.hvMaxC, 0, "°")}/${num(t.hvIntakeC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)))
             add(Triple("HV ΔV / R", "$dvStr · $rStr", if ((hb.deltaV ?: 0.0) >= 0.2) YELLOW else GREEN))
-            add(Triple("HV Win/Wout", "$winStr/$woutStr kW", if (hb.dischargeLimited || hb.chargeLimited) YELLOW else AQUA))
+            add(Triple("Batt Limits", "$winStr/$woutStr kW", if (hb.dischargeLimited || hb.chargeLimited) YELLOW else AQUA))
             if (s.tpms.hasData) {
                 val tpCol = if (s.tpms.lowPressureAlert) YELLOW else GREEN
                 val tpVals = s.tpms.tires.joinToString("/") { it.pressureBar?.let { v -> "%.1f".format(Locale.US, v) } ?: "-" }

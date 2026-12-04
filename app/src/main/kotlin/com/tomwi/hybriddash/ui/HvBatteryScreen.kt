@@ -124,7 +124,7 @@ fun HvBatteryCompactCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Limits: ${limFmt(hb.maxChargeKw)} / ${limFmt(hb.maxDischargeKw)} kW",
+                        text = "Charge ${hb.maxChargeKw?.let { "%.0f".format(Locale.US, kotlin.math.abs(it)) } ?: "--"} · Assist ${hb.maxDischargeKw?.let { "%.0f".format(Locale.US, it) } ?: "--"} kW",
                         color = if (hb.dischargeLimited || hb.chargeLimited) CockpitColors.Amber else CockpitColors.TextMuted,
                         fontSize = 11.sp,
                         style = TextStyle(fontFeatureSettings = "tnum"),
@@ -288,7 +288,7 @@ fun HvBatteryDetailCard(state: HybridTelemetryState) {
                 zoneColor = hvTempColor(state.temps.hvMaxC),
             )
             ThermalMeterRow(
-                label = "HV Intake Air (7D2 22180B)",
+                label = "Battery Intake Air",
                 valueText = hb.intakeAirC?.let { "%.1f °C".format(Locale.US, it) } ?: "--",
                 fraction = normTemp(hb.intakeAirC, -10.0, 50.0),
                 zoneColor = hvTempColor(hb.intakeAirC),
@@ -321,7 +321,7 @@ fun HvPowerLimitEnvelope(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Regen Win ${winKw?.let { "%+.1f".format(Locale.US, it) } ?: "--"} kW",
+                text = "Max Charge ${winKw?.let { "%.1f".format(Locale.US, kotlin.math.abs(it)) } ?: "--"} kW",
                 color = if (chargeLimited) CockpitColors.Amber else CockpitColors.Emerald,
                 fontSize = 11.sp,
                 fontWeight = if (chargeLimited) FontWeight.Bold else FontWeight.SemiBold,
@@ -329,9 +329,9 @@ fun HvPowerLimitEnvelope(
             )
             Text(
                 text = when {
-                    dischargeLimited -> "DISCHARGE LIMITED"
+                    dischargeLimited -> "ASSIST LIMITED"
                     chargeLimited -> "REGEN LIMITED"
-                    else -> "HV POWER LIMIT"
+                    else -> "BATTERY LIMITS"
                 },
                 color = if (dischargeLimited || chargeLimited) CockpitColors.Amber else CockpitColors.TextMuted,
                 fontSize = 10.sp,
@@ -339,7 +339,7 @@ fun HvPowerLimitEnvelope(
                 letterSpacing = 0.8.sp,
             )
             Text(
-                text = "Wout ${woutKw?.let { "%+.1f".format(Locale.US, it) } ?: "--"} kW",
+                text = "Max Assist ${woutKw?.let { "%.1f".format(Locale.US, it) } ?: "--"} kW",
                 color = if (dischargeLimited) CockpitColors.Amber else CockpitColors.Cyan,
                 fontSize = 11.sp,
                 fontWeight = if (dischargeLimited) FontWeight.Bold else FontWeight.SemiBold,
@@ -383,7 +383,7 @@ private fun HvBlockMatrixCanvas(hb: HvBatteryHealth) {
     ) {
         if (hb.blocks.isEmpty()) {
             Text(
-                text = "Waiting for 10-block scan (7D2 22 1809 / 1813)...",
+                text = "Waiting for 10-block battery scan...",
                 color = CockpitColors.TextMuted,
                 fontSize = 12.sp,
             )
@@ -601,6 +601,3 @@ private fun normTemp(value: Double?, min: Double, max: Double): Float {
 
 private fun degFmt(value: Double?): String =
     if (value == null) "--" else "%.1f".format(Locale.US, value)
-
-private fun limFmt(value: Double?): String =
-    if (value == null) "--" else "%+.0f".format(Locale.US, value)

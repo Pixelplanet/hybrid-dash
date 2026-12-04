@@ -631,9 +631,9 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
                     style = TextStyle(fontFeatureSettings = "tnum"),
                 )
                 if (state.hvBattery.dischargeLimited) {
-                    StatusPill("DISCHARGE LIMIT", CockpitColors.Amber)
+                    StatusPill("ASSIST LIMITED", CockpitColors.Amber)
                 } else if (state.hvBattery.chargeLimited) {
-                    StatusPill("REGEN LIMIT", CockpitColors.Amber)
+                    StatusPill("REGEN LIMITED", CockpitColors.Amber)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
