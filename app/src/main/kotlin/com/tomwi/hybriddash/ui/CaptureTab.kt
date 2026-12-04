@@ -41,6 +41,7 @@ import com.tomwi.hybriddash.core.obd.probe.ProbeRequest
 import com.tomwi.hybriddash.core.obd.protocol.ObdSafety
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.transport.ObdTransport
+import com.tomwi.hybriddash.data.TripBackupStore
 import com.tomwi.hybriddash.obd.BluetoothClassicTransport
 import com.tomwi.hybriddash.obd.ObdConfig
 import com.tomwi.hybriddash.obd.hasBluetoothConnectPermission
@@ -118,12 +119,24 @@ fun CaptureTab(
                     }
                 }
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                val jsonText = report.toJson()
                 val outFile = File(capturesDir, "capture-${report.preset}-$stamp.json")
-                withContext(Dispatchers.IO) { outFile.writeText(report.toJson()) }
+                val mirrorPath = withContext(Dispatchers.IO) {
+                    outFile.writeText(jsonText)
+                    runCatching {
+                        TripBackupStore.saveBackupFile(
+                            context = context,
+                            fileName = outFile.name,
+                            mimeType = "application/json",
+                            content = jsonText,
+                        )
+                    }.getOrNull()
+                }
                 lastReportFile = outFile
                 reloadFiles()
                 val okCount = report.entries.count { it.outcome == "data" }
-                progressText = "Done: $okCount/${report.entries.size} answered · saved ${outFile.name}"
+                val where = mirrorPath ?: outFile.name
+                progressText = "Done: $okCount/${report.entries.size} answered · saved $where"
             } catch (t: Throwable) {
                 errorText = t.message ?: t::class.java.simpleName
                 progressText = null

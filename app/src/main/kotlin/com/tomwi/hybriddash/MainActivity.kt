@@ -74,8 +74,10 @@ import com.tomwi.hybriddash.data.TripBackupStore
 import com.tomwi.hybriddash.data.TripSample
 import com.tomwi.hybriddash.data.TripSummary
 import com.tomwi.hybriddash.obd.BondedDevice
+import com.tomwi.hybriddash.obd.DataSource
 import com.tomwi.hybriddash.obd.DriveHeroMode
 import com.tomwi.hybriddash.obd.ObdConfig
+import com.tomwi.hybriddash.obd.RecordedDrivePlayer
 import com.tomwi.hybriddash.obd.bondedBluetoothDevices
 import com.tomwi.hybriddash.obd.hasBluetoothConnectPermission
 import com.tomwi.hybriddash.obd.hasLocationPermission
@@ -96,6 +98,7 @@ import com.tomwi.hybriddash.ui.SectionIconKind
 import com.tomwi.hybriddash.ui.StatusPill
 import com.tomwi.hybriddash.ui.TabularMetric
 import com.tomwi.hybriddash.ui.ThermalMeterRow
+import com.tomwi.hybriddash.ui.TpmsCard
 import com.tomwi.hybriddash.ui.TripInspectorDialog
 import com.tomwi.hybriddash.ui.formatEnergyText
 import com.tomwi.hybriddash.update.AppUpdater
@@ -171,9 +174,10 @@ class MainActivity : ComponentActivity() {
                         if (config.deviceAddress.isNullOrBlank()) {
                             showPicker = true
                         } else {
+                            app.settings.setSource(DataSource.ADAPTER)
                             app.restartSession()
                         }
-                    } else if (btNow && !config.deviceAddress.isNullOrBlank()) {
+                    } else if (config.source == DataSource.ADAPTER && btNow && !config.deviceAddress.isNullOrBlank()) {
                         app.restartSession()
                     }
                 }
@@ -275,6 +279,24 @@ class MainActivity : ComponentActivity() {
                                     locGranted = locGranted,
                                     initialAvailableRelease = discoveredUpdate,
                                     onUpdateDiscovered = { discoveredUpdate = it },
+                                    onSelectSource = { src ->
+                                        if (src == DataSource.ADAPTER) {
+                                            if (!btGranted) {
+                                                pendingAdapterSelect = true
+                                                requestNeededPermissions()
+                                            } else if (config.deviceAddress.isNullOrBlank()) {
+                                                app.settings.setSource(DataSource.ADAPTER)
+                                                showPicker = true
+                                            } else {
+                                                app.settings.setSource(DataSource.ADAPTER)
+                                                app.restartSession()
+                                            }
+                                        } else {
+                                            pendingAdapterSelect = false
+                                            app.settings.setSource(src)
+                                            app.restartSession()
+                                        }
+                                    },
                                     onSelectAdapter = {
                                         if (!btGranted) {
                                             pendingAdapterSelect = true
@@ -643,6 +665,23 @@ private fun DashboardTab(
                     )
                 }
             }
+            if (state.tpms.hasData) {
+                Spacer(Modifier.height(6.dp))
+                val tpmsCol = if (state.tpms.lowPressureAlert) CockpitColors.Amber else CockpitColors.Emerald
+                val tpmsLine = state.tpms.tires.joinToString(" · ") { tire ->
+                    tire.pressureBar?.let { "%.2f".format(Locale.US, it) } ?: "--"
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Tires (bar)", color = CockpitColors.TextSecondary, fontSize = 12.sp)
+                    Text(
+                        tpmsLine,
+                        color = tpmsCol,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
         }
 
         // 6) HV Battery health & power limits summary card (tap for full 10-block / 180-cell view)
@@ -661,6 +700,8 @@ private fun HealthTab(state: HybridTelemetryState) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { HvBatteryDetailCard(state) }
+
+        item { TpmsCard(state.tpms) }
 
         item {
             CockpitCard {
@@ -941,6 +982,21 @@ private fun TripsTab(app: HybridApp, context: Context) {
             OutlinedButton(
                 onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
             ) { Text("Import Backup") }
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        try {
+                            val added = withContext(Dispatchers.IO) {
+                                app.tripDatabase.importTripsFromJson(RecordedDrivePlayer.loadBundledTripJson(context))
+                            }
+                            reload()
+                            statusMsg = if (added > 0) "Loaded Dec 4 recorded drive (18.5 km + GPS)." else "Dec 4 recorded drive already in Trips."
+                        } catch (t: Throwable) {
+                            statusMsg = "Load failed: ${t.message ?: t::class.java.simpleName}"
+                        }
+                    }
+                },
+            ) { Text("Load Dec 4 Drive") }
         }
         statusMsg?.let {
             Spacer(Modifier.height(4.dp))
@@ -1051,6 +1107,7 @@ private fun AdapterTab(
     locGranted: Boolean,
     initialAvailableRelease: ReleaseInfo?,
     onUpdateDiscovered: (ReleaseInfo?) -> Unit,
+    onSelectSource: (DataSource) -> Unit,
     onSelectAdapter: () -> Unit,
     onRequestNotif: () -> Unit,
     onRequestLocation: () -> Unit,
@@ -1102,6 +1159,19 @@ private fun AdapterTab(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 SectionHeader("OBD Adapter", modifier = Modifier.weight(1f))
                 StatusPill(state.link.name, linkCol)
+            }
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = config.source == DataSource.ADAPTER,
+                    onClick = { onSelectSource(DataSource.ADAPTER) },
+                    label = { Text("OBD Adapter") },
+                )
+                FilterChip(
+                    selected = config.source == DataSource.RECORDED_DRIVE,
+                    onClick = { onSelectSource(DataSource.RECORDED_DRIVE) },
+                    label = { Text("Recorded Drive (Dec 4 + GPS)") },
+                )
             }
             Spacer(Modifier.height(6.dp))
             Text(state.source.ifBlank { "Idle" }, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)

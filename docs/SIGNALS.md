@@ -66,6 +66,9 @@ Verified against real captures on VIN `SB1Z53BE00E096108` (2022 Toyota Corolla H
 | `7D2 -> 7DA` | `22 1FA6` | `ODOMETER_KM` | `km` | Vehicle odometer reading |
 | `7D2 -> 7DA` | `22 15E5` | `AUX_CAPACITY_AH` | `Ah` (`45.0`) | 12 V battery nominal capacity |
 | `7D2 -> 7DA` | `22 15E8` | `AUX_AH_IN`, `AUX_AH_OUT`, `READY_HOURS` | `Ah`, `h` | 12 V lifetime Ah in/out and total READY operating hours |
+| `750:2A -> 758` | `21 30` | `TPMS_PRESSURE_1..4_BAR` | `bar` (`2.03..2.29`) | 4-wheel TPMS pressures (`raw / 58 - 0.5 bar`; extended addr `ATCEA2A` + `ATTA2A`) |
+| `750:2A -> 758` | `21 16` | `TPMS_TEMP_1..4_C` | `°C` (`14..17`) | 4-wheel TPMS temperatures (`raw - 40 °C`; extended addr `750:2A`) |
+| `750:2A -> 758` | `21 32` | `TPMS_THRESHOLD_1..4_BAR` | `bar` (`1.91`) | 4-wheel low-pressure warning thresholds (`raw / 58 - 0.5 bar`) |
 
 ### Verified Alternates (disabled in live polling to avoid duplicate bus traffic)
 - `7D2 22 1F9A` (alt HV V/A), `7D2 22 1F5B` (alt HV SOC), `7D2 22 1069` (confirmed torque-scale regen `0..-175`, ~3× `MG2_TQ`, not kW).
@@ -100,10 +103,11 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
 - **Engine Internals (`700`):** electric water pump RPM (`22 1043` / `2827`), radiator fan duty (`22 1046`), high/low fuel rail pressure (`22 1F6D`, `22 10CD`), knock feedback & learned knock (`22 105C`), per-cylinder misfires (`22 10A5`, `22 10A7`), VVT-iE intake/exhaust angles (`22 106F`, `1071`, `1087`, `1088`), injector pulse (`22 1018`), DPF/GPF diff pressure (`22 1F7A`), `CATEMP12` (`22 1F3E`), ECU internal temp (`22 105E`).
 - **Climate (`7C4`):** A/C compressor actual/target RPM (`21 49`, `21 4A`), blower speed level (`21 3C`), evaporator fin thermistor (`21 4B`), air mix/outlet/inlet servo positions (`21 41`, `21 43`, `21 44`).
 - **Hybrid / Battery / Vehicle (`7D2`):** secondary odometer (`22 0103`), voltage before SMR (`22 107E`), key cycle counter (`22 0102`), dual accel pedal sensors (`22 1F49`, `22 1F4A`), `22 181D` HV pack current (matches `01 9A`), plus already-promoted HV block/limit (`1807`, `1809`, `180A`, `180B`, `1813`), gear (`1061`), odometer (`1FA6`), SOC window (`106C`), and 12 V health (`15E5`, `15E8`) PIDs in Section 1.
-- **TPMS (`750:2A -> 758`, framing verified 2026-12-02):**
-  - Requires extended addressing `ATCEA2A` + `ATTA2A` (ECU echoes byte 0 = `2A`, ignoring `F1`).
-  - Sensor IDs: `21 10` (`09E09062`), `21 11` (`09E0E73E`), `21 12` (`09E0E6CF`), `21 13` (`00000000` unmounted/spare).
-  - Live data frames: `21 16` (5 tire temperatures, multi-frame `5` bytes) and `21 30` (5 tire pressures, multi-frame `5` bytes) — returned `0000000000` while parked/sleeping; capture right after driving to verify non-zero pressure/temp scaling.
+- **TPMS (`750:2A -> 758`, verified live 2026-12-04 in `reference/captures/capture-missing_pids-20261204-103634.json` & `capture-tpms_discovery-20261204-103759.json`):**
+  - Requires extended addressing `ATCEA2A` + `ATTA2A` (`ElmClient` handles this automatically per command via `ObdCommand.eax = "2A"`, then restores `ATCEA` / `ATTAF1` for standard ECUs).
+  - Registered wheel sensor IDs: `21 0F` (`09E0E748` — Slot 2 / 4th sensor!), `21 10` (`09E09062`), `21 11` (`09E0E73E`), `21 12` (`09E0E6CF`), plus empty spare slot `21 13` (`00000000`).
+  - Live data frames (now active in Slow Tier): `21 30` pressures (`A2 A1 A1 93` → `2.29 / 2.28 / 2.28 / 2.03 bar`), `21 16` temperatures (`39 38 36 36` → `17 / 16 / 14 / 14 °C`), and `21 32` low-pressure thresholds (`8C 8C 8C 8C` → `1.91 bar`).
+  - Additional decoded/observational TPMS Mode 21 registers: `21 1B` (`4080`), `21 1C` (`25`), `21 1F` (`013032313230` = ASCII `02120` ID prefix/config), `21 20` (`8001E001`), `21 31` (`0981`), `21 33` (`06` — bar/temp unit or sensor count config).
 
 ---
 
@@ -118,7 +122,7 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
   - `7C0 22 1020` / `1023..102A` → NRC `0x31`, `7DF 01 2F` → `NO DATA` (`7C0 22 1022` + `FuelLevelFilter` is the sole fuel tank PID)
   - `7B0 21 07` wheel cylinder pressure → NRC `0x12` (replaced by `7B0 21 A3`)
   - `7E0 21 49` / `700 22 F19D` → unsupported
-- **Open calibration — TPMS live rolling scaling (`750:2A 21 16` / `21 30`):**
-  - Framing & IDs are solved; next parked capture immediately *after* driving (> 25 km/h to wake wheel sensors) will confirm the exact `kPa`/`bar` and `°C` scaling multipliers for `21 30` and `21 16`.
+- **HV block `ΔV` under load (observed 2026-12-04 18.54 km drive):**
+  - `reference/captures/hybriddash-trip-2-20261204-112452.json` captured `S2 -> S3 -> S4` warm-up (`64–89 °C`), odometer `26946.7 -> 26965.9 km`, `436 Wh` regen braking, `35.8%` ICE η / `43.5%` Hybrid η, and brief `ΔV` spikes up to `0.59–0.78 V` under transient load (`46%` SOC, `23 mΩ` max R).
 - **Open calibration — Cold start (`< 40 °C` coolant):**
-  - Prior drives started at `50–57 °C`. Capture a cold morning start to verify `S1a`/`S1b`/`S2` transitions in `WarmupStageDetector.kt`.
+  - Prior drives started at `50–67 °C`. Capture a cold morning start (`< 40 °C`) to verify `S1a`/`S1b`/`S2` transitions in `WarmupStageDetector.kt` and when `22 1802` HV cooling fan ramps above `0%`.

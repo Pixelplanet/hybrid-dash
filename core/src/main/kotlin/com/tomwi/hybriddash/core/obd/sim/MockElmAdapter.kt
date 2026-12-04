@@ -26,6 +26,7 @@ class MockElmAdapter(
     override val description = "Simulator"
     private var header = "7DF"
     private var raxFilter: String? = null
+    private var eaxFilter: String? = null
     private var protocol = "6"
     private var fcExplicit = false
     private var lastMs: Long? = null
@@ -33,6 +34,7 @@ class MockElmAdapter(
     override suspend fun connect() {
         header = "7DF"
         raxFilter = null
+        eaxFilter = null
         protocol = "6"
         fcExplicit = false
     }
@@ -50,6 +52,7 @@ class MockElmAdapter(
             cmd.startsWith("ATSP") -> "OK".also { protocol = cmd.removePrefix("ATSP") }
             cmd.startsWith("ATSH") -> "OK".also { header = cmd.removePrefix("ATSH") }
             cmd.startsWith("ATCRA") -> "OK".also { raxFilter = cmd.removePrefix("ATCRA").ifEmpty { null } }
+            cmd.startsWith("ATCEA") -> "OK".also { eaxFilter = cmd.removePrefix("ATCEA").ifEmpty { null } }
             cmd == "ATFCSM1" -> "OK".also { fcExplicit = true }
             cmd == "ATFCSM0" -> "OK".also { fcExplicit = false }
             cmd.startsWith("ATFC") -> "OK"
@@ -65,7 +68,9 @@ class MockElmAdapter(
             "Simulated car received a non read-only request: $request"
         }
         if (requireAutoProtocol && protocol == "6") return "UNABLE TO CONNECT"
-        val command = profile.commands.firstOrNull { it.hdr == header && it.request == request }
+        val command = profile.commands.firstOrNull {
+            it.hdr == header && it.request == request && it.eax == eaxFilter
+        }
         if (command == null || command.key in unsupported) return "NO DATA"
         if (raxFilter != null && command.rax != raxFilter) return "NO DATA"
         if (command.key in requireExplicitFcKeys && !fcExplicit) {
@@ -75,7 +80,7 @@ class MockElmAdapter(
         val now = clockMs()
         simulator.advance(((now - (lastMs ?: now)) / 1000.0))
         lastMs = now
-        return frames(command.rax, payload(command))
+        return frames(command.rax, payload(command), command.eax)
     }
 
     private fun payload(command: ObdCommand): ByteArray {
@@ -94,13 +99,17 @@ class MockElmAdapter(
     }
 
     /** ISO-TP framing as an ELM prints it with headers on and spaces off. */
-    private fun frames(id: String, payload: ByteArray): String {
+    private fun frames(id: String, payload: ByteArray, eax: String? = null): String {
         fun hex(bytes: List<Byte>) = bytes.joinToString("") { "%02X".format(it) }
         val bytes = payload.toList()
-        if (bytes.size <= 7) return id + "%02X".format(bytes.size) + hex(bytes)
-        val lines = mutableListOf(id + "1%03X".format(bytes.size) + hex(bytes.take(6)))
-        bytes.drop(6).chunked(7).forEachIndexed { i, chunk ->
-            lines += id + "2%X".format((i + 1) % 16) + hex(chunk + List(7 - chunk.size) { 0 })
+        val prefix = eax.orEmpty()
+        val maxSf = if (eax != null) 6 else 7
+        val firstChunk = if (eax != null) 5 else 6
+        val cfChunk = if (eax != null) 6 else 7
+        if (bytes.size <= maxSf) return id + prefix + "%02X".format(bytes.size) + hex(bytes)
+        val lines = mutableListOf(id + prefix + "1%03X".format(bytes.size) + hex(bytes.take(firstChunk)))
+        bytes.drop(firstChunk).chunked(cfChunk).forEachIndexed { i, chunk ->
+            lines += id + prefix + "2%X".format((i + 1) % 16) + hex(chunk + List(cfChunk - chunk.size) { 0 })
         }
         return lines.joinToString("\r")
     }

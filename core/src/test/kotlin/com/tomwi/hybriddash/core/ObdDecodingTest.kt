@@ -24,7 +24,7 @@ class ObdDecodingTest {
 
     private fun decode(key: String, response: String, role: SignalRole): Double? {
         val cmd = command(key)
-        val frames = ElmResponseParser.parse(response) as ParsedResponse.Frames
+        val frames = ElmResponseParser.parse(response, extendedAddressing = cmd.eax != null) as ParsedResponse.Frames
         val payload = frames.payloads.getValue(cmd.rax)
         val data = payload.copyOfRange(1 + cmd.pid.length / 2, payload.size)
         return SignalCodec.decode(cmd.signals.single { it.role == role }.fmt, data)
@@ -108,6 +108,23 @@ class ObdDecodingTest {
         assertEquals(1514.4, decode("7D2.2215E8", aux15E8, SignalRole.AUX_AH_IN)!!, 0.1)
         assertEquals(114.8, decode("7D2.2215E8", aux15E8, SignalRole.AUX_AH_OUT)!!, 0.1)
         assertEquals(93.0, decode("7D2.2215E8", aux15E8, SignalRole.READY_HOURS)!!, 0.1)
+
+        // Real Dec 4 TPMS capture on 750:2A (pressures 2.29 / 2.28 / 2.28 / 2.03 bar, temps 17/16/14/14 C, threshold 1.91 bar)
+        val tpmsP = "7582A10076130A2A1A1\r7582A21930000000000"
+        assertEquals(2.293, decode("750.2130", tpmsP, SignalRole.TPMS_PRESSURE_1_BAR)!!, 0.01)
+        assertEquals(2.276, decode("750.2130", tpmsP, SignalRole.TPMS_PRESSURE_2_BAR)!!, 0.01)
+        assertEquals(2.276, decode("750.2130", tpmsP, SignalRole.TPMS_PRESSURE_3_BAR)!!, 0.01)
+        assertEquals(2.034, decode("750.2130", tpmsP, SignalRole.TPMS_PRESSURE_4_BAR)!!, 0.01)
+
+        val tpmsT = "7582A10076116393836\r7582A21360000000000"
+        assertEquals(17.0, decode("750.2116", tpmsT, SignalRole.TPMS_TEMP_1_C)!!, 0.1)
+        assertEquals(16.0, decode("750.2116", tpmsT, SignalRole.TPMS_TEMP_2_C)!!, 0.1)
+        assertEquals(14.0, decode("750.2116", tpmsT, SignalRole.TPMS_TEMP_3_C)!!, 0.1)
+        assertEquals(14.0, decode("750.2116", tpmsT, SignalRole.TPMS_TEMP_4_C)!!, 0.1)
+
+        val tpmsThr = "7582A100761328C8C8C\r7582A218C0000000000"
+        assertEquals(1.914, decode("750.2132", tpmsThr, SignalRole.TPMS_THRESHOLD_1_BAR)!!, 0.01)
+        assertEquals(1.914, decode("750.2132", tpmsThr, SignalRole.TPMS_THRESHOLD_4_BAR)!!, 0.01)
     }
 
     @Test fun `client hardens protocol fallback, 7DF filter clearing, and explicit flow control`() = runTest {
@@ -124,6 +141,10 @@ class ObdDecodingTest {
         // First Mode 01 on 7DF falls back ATSP6 -> ATSP0 cleanly and clears ATCRA so 7EA also answers
         assertTrue(client.request(command("7DF.010C")) is ObdResult.Data)
         assertTrue(client.request(command("7DF.019A")) is ObdResult.Data)
+        // Extended addressing 750:2A configures ATCEA2A + ATTA2A + ATFCSD2A300000, then clears cleanly on 7DF
+        assertTrue(client.request(command("750.2130")) is ObdResult.Data)
+        assertTrue(client.request(command("750.2116")) is ObdResult.Data)
+        assertTrue(client.request(command("7DF.010C")) is ObdResult.Data)
         // Truncated 7C0 221022 triggers ATFCSH7C0 + ATFCSD300000 + ATFCSM1 rescue and succeeds
         assertTrue(client.request(command("7C0.221022")) is ObdResult.Data)
     }

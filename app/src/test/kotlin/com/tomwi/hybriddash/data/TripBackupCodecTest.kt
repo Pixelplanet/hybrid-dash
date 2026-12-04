@@ -53,6 +53,10 @@ class TripBackupCodecTest {
             hvMaxRMOhm = 22.0,
             hvIntakeC = 15.0,
             hvFanPct = 0.0,
+            tpmsP1Bar = 2.29,
+            tpmsP4Bar = 2.03,
+            tpmsT1C = 17.0,
+            tpmsT4C = 14.0,
         )
         val brake = RecordedBrakeEvent(
             timestampMs = 1_733_000_500_000L,
@@ -74,6 +78,9 @@ class TripBackupCodecTest {
         assertEquals(1, entry.samples.size)
         assertEquals(52.0, entry.samples.single().speedKmh!!, 0.01)
         assertEquals(-26.5, entry.samples.single().hvWinKw!!, 0.01)
+        assertEquals(2.29, entry.samples.single().tpmsP1Bar!!, 0.01)
+        assertEquals(2.03, entry.samples.single().tpmsP4Bar!!, 0.01)
+        assertEquals(14.0, entry.samples.single().tpmsT4C!!, 0.01)
         assertEquals(1, entry.brakeEvents.size)
         assertEquals(0.94, entry.brakeEvents.single().regenShare, 0.001)
 

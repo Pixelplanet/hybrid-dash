@@ -69,6 +69,14 @@ data class TripSample(
     val hvMaxRMOhm: Double? = null,
     val hvIntakeC: Double? = null,
     val hvFanPct: Double? = null,
+    val tpmsP1Bar: Double? = null,
+    val tpmsP2Bar: Double? = null,
+    val tpmsP3Bar: Double? = null,
+    val tpmsP4Bar: Double? = null,
+    val tpmsT1C: Double? = null,
+    val tpmsT2C: Double? = null,
+    val tpmsT3C: Double? = null,
+    val tpmsT4C: Double? = null,
 )
 
 data class RecordedBrakeEvent(
@@ -153,7 +161,15 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                 hv_delta_v REAL,
                 hv_max_r_mohm REAL,
                 hv_intake_c REAL,
-                hv_fan_pct REAL
+                hv_fan_pct REAL,
+                tpms_p1_bar REAL,
+                tpms_p2_bar REAL,
+                tpms_p3_bar REAL,
+                tpms_p4_bar REAL,
+                tpms_t1_c REAL,
+                tpms_t2_c REAL,
+                tpms_t3_c REAL,
+                tpms_t4_c REAL
             )
             """.trimIndent(),
         )
@@ -214,6 +230,16 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             db.execSQL("ALTER TABLE trips ADD COLUMN odometer_start_km REAL")
             db.execSQL("ALTER TABLE trips ADD COLUMN odometer_end_km REAL")
         }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_p1_bar REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_p2_bar REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_p3_bar REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_p4_bar REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_t1_c REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_t2_c REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_t3_c REAL")
+            db.execSQL("ALTER TABLE samples ADD COLUMN tpms_t4_c REAL")
+        }
     }
 
     fun startTrip(source: String, startedMs: Long): Long {
@@ -266,6 +292,14 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
             putNullable("hv_max_r_mohm", sample.hvMaxRMOhm)
             putNullable("hv_intake_c", sample.hvIntakeC)
             putNullable("hv_fan_pct", sample.hvFanPct)
+            putNullable("tpms_p1_bar", sample.tpmsP1Bar)
+            putNullable("tpms_p2_bar", sample.tpmsP2Bar)
+            putNullable("tpms_p3_bar", sample.tpmsP3Bar)
+            putNullable("tpms_p4_bar", sample.tpmsP4Bar)
+            putNullable("tpms_t1_c", sample.tpmsT1C)
+            putNullable("tpms_t2_c", sample.tpmsT2C)
+            putNullable("tpms_t3_c", sample.tpmsT3C)
+            putNullable("tpms_t4_c", sample.tpmsT4C)
         }
         writableDatabase.insertOrThrow("samples", null, values)
     }
@@ -366,7 +400,9 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                    catalyst_c, warmup_stage, fuel_level_l, fuel_level_raw_l, fuel_reliable,
                    lateral_g, longitudinal_g, hv_boost_vl_v, hv_boost_vh_v,
                    ac_kw, ambient_c, cabin_c,
-                   hv_win_kw, hv_wout_kw, hv_delta_v, hv_max_r_mohm, hv_intake_c, hv_fan_pct
+                   hv_win_kw, hv_wout_kw, hv_delta_v, hv_max_r_mohm, hv_intake_c, hv_fan_pct,
+                   tpms_p1_bar, tpms_p2_bar, tpms_p3_bar, tpms_p4_bar,
+                   tpms_t1_c, tpms_t2_c, tpms_t3_c, tpms_t4_c
             FROM samples
             WHERE trip_id = ?
             ORDER BY timestamp_ms ASC, id ASC
@@ -414,6 +450,14 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                     hvMaxRMOhm = c.optDouble(36),
                     hvIntakeC = c.optDouble(37),
                     hvFanPct = c.optDouble(38),
+                    tpmsP1Bar = c.optDouble(39),
+                    tpmsP2Bar = c.optDouble(40),
+                    tpmsP3Bar = c.optDouble(41),
+                    tpmsP4Bar = c.optDouble(42),
+                    tpmsT1C = c.optDouble(43),
+                    tpmsT2C = c.optDouble(44),
+                    tpmsT3C = c.optDouble(45),
+                    tpmsT4C = c.optDouble(46),
                 )
             }
         }
@@ -458,7 +502,8 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                     "regen_brake_wh,engine_charge_wh,coolant_c,oil_c,catalyst_c,warmup_stage," +
                     "hv_max_c,aux_v,aux_a,brake,fuel_level_l,fuel_level_raw_l,fuel_reliable," +
                     "lateral_g,longitudinal_g,hv_boost_vl_v,hv_boost_vh_v,ac_kw,ambient_c,cabin_c," +
-                    "hv_win_kw,hv_wout_kw,hv_delta_v,hv_max_r_mohm,hv_intake_c,hv_fan_pct",
+                    "hv_win_kw,hv_wout_kw,hv_delta_v,hv_max_r_mohm,hv_intake_c,hv_fan_pct," +
+                    "tpms_p1_bar,tpms_p2_bar,tpms_p3_bar,tpms_p4_bar,tpms_t1_c,tpms_t2_c,tpms_t3_c,tpms_t4_c",
             )
             for (s in samples) {
                 w.appendLine(
@@ -506,6 +551,14 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
                         s.hvMaxRMOhm.csvStr(),
                         s.hvIntakeC.csvStr(),
                         s.hvFanPct.csvStr(),
+                        s.tpmsP1Bar.csvStr(),
+                        s.tpmsP2Bar.csvStr(),
+                        s.tpmsP3Bar.csvStr(),
+                        s.tpmsP4Bar.csvStr(),
+                        s.tpmsT1C.csvStr(),
+                        s.tpmsT2C.csvStr(),
+                        s.tpmsT3C.csvStr(),
+                        s.tpmsT4C.csvStr(),
                     ).joinToString(","),
                 )
             }
@@ -610,6 +663,6 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     private companion object {
         const val DB_NAME = "hybriddash_trips.db"
-        const val DB_VERSION = 5
+        const val DB_VERSION = 6
     }
 }

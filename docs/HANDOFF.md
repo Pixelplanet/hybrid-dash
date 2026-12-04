@@ -4,11 +4,11 @@
 
 ## 1. Current Repository & Environment State
 
-- **Repository:** `https://github.com/Pixelplanet/hybrid-dash` (public) on branch `main` (`v0.4.0`, `versionCode = 4`).
-- **Status as of 2026-12-02:**
-  - Verified MY2022 `7D2` HV battery health PIDs (`1807` `Win`/`Wout`, `1809` 10-block / 180-cell voltages, `180A` min/max/`ΔV`, `180B` intake air temp, `1813` per-block `mΩ`, `106C` SOC window), `1FA6` odometer, `1061` shift gear, and `15E5`/`15E8` 12 V battery lifetime Ah + READY hours.
-  - Phone UI renders hardware artwork (`PowerFlowHeroCard` with `Win`/`Wout` limit envelope + gear/odometer), `HvBatteryDetailCard` (`Health` tab), persistent `Documents/HybridDash/` trip auto-backup & JSON import (`TripsTab`, `DB_VERSION = 5`), distinct `HybridDash Phone` / `HybridDash Auto` app names, and automatic GitHub Releases update detection (`Adapter` tab + `.\publish-release.bat`).
-  - `:app` is **OBD Adapter only** (Simulator and Replay modes were removed from the Android UI, while `:core`'s `ReplayElmAdapter`, `MockElmAdapter`, `DriveSimulator`, and `reference/captures/` stay locally for PC & unit-test verification).
+- **Repository:** `https://github.com/Pixelplanet/hybrid-dash` (public) on branch `main` (`v0.5.0`, `versionCode = 5`).
+- **Status as of 2026-12-04:**
+  - Verified MY2022 live 4-tire TPMS (`750:2A 21 30` pressure `bar`, `21 16` temperature `°C`, `21 32` warning threshold `1.91 bar`, plus 4th sensor ID `21 0F`) via automatic per-command `ATCEA`/`ATTA` switching in `ElmClient`.
+  - Archived Dec 4 missing-PID, TPMS-discovery, and 18.54 km GPS drive captures in `reference/captures/`; bundled gzipped Dec 4 drive in `res/raw/recorded_drive_20261204.gz` for offline **Recorded Drive (Dec 4 + GPS)** playback (`DataSource.RECORDED_DRIVE`) and 1-tap `Load Dec 4 Drive` restore in **Trips** (default remains `DataSource.ADAPTER`).
+  - `CaptureTab` mirrors `capture-*.json` reports into shared `Documents/HybridDash/`, and `TripDatabase` (`DB_VERSION = 6`) logs TPMS pressures/temps alongside 1 Hz telemetry.
 - **Windows Toolchain Notes:**
   - OS is Windows 11 with **PowerShell 5.1** (`&&` is unsupported; chain commands with `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`).
   - **JDK 17** is at `C:\Program Files\Java\jdk-17` — always set `$env:JAVA_HOME='C:\Program Files\Java\jdk-17'` before running Gradle. Avoid invoking bare `java` on PATH (`javapath\java.EXE` can hang).
@@ -23,7 +23,7 @@
 | Adapter | **OBDLink LX** (`STN1155 V5.6.15`), Bluetooth Classic SPP only (no BLE) |
 | Application ID / Name | `com.tomwi.hybriddash` (`HybridDash Auto`) / `com.tomwi.hybriddash.pub` (`HybridDash Phone`) |
 | Distribution | GitHub Releases (`.\publish-release.bat`) for APKs + **Google Play Internal App Sharing** for stock Android Auto |
-| Data Source | Phone app is **OBD Adapter only** (Simulator/Replay stay in `:core` for PC & unit tests) |
+| Data Source | Defaults to **`OBD Adapter`**; optional **`Recorded Drive (Dec 4 + GPS)`** replays the real 18.54 km GPS drive offline |
 
 ## 3. Verified Real-Car Protocol & Calibration Findings (2026-11-26)
 
@@ -61,16 +61,16 @@ Full laptop captures live in `reference/captures/` (`probe-profile-20261126-1838
 - `main/kotlin/com/tomwi/hybriddash/obd/`:
   - `BluetoothClassicTransport.kt` (SPP RFCOMM on `Dispatchers.IO`).
   - `GpsTracker.kt` (`LocationManager` wrapper keeping <= 10 s fixes).
-  - `ObdForegroundService.kt` (`connectedDevice|location` foreground service running `TelemetrySession`, `GpsTracker`, and `TripRecorder` against the selected Bluetooth adapter).
-  - `ObdSettings.kt` (bonded adapter picker, Drive Hero mode, optional GitHub token).
+  - `ObdForegroundService.kt` (`connectedDevice|location` foreground service running `TelemetrySession`, `GpsTracker`, and `TripRecorder` against the selected Bluetooth adapter, or `RecordedDrivePlayer` offline without DB pollution).
+  - `ObdSettings.kt` (`DataSource.ADAPTER | RECORDED_DRIVE`, bonded adapter picker, Drive Hero mode, optional GitHub token).
 - `main/kotlin/com/tomwi/hybriddash/data/`:
-  - `TripDatabase.kt`: SQLite WAL DB (`DB_VERSION = 5`) storing `trips` (incl. `odometer_start_km`/`odometer_end_km`), 1 Hz `samples`, and `brake_events`, plus CSV/JSON export & deduplicating JSON import.
+  - `TripDatabase.kt`: SQLite WAL DB (`DB_VERSION = 6`) storing `trips` (incl. `odometer_start_km`/`odometer_end_km`), 1 Hz `samples` (incl. `tpms_p1..4`, `tpms_t1..4`), and `brake_events`, plus CSV/JSON export & deduplicating JSON import.
   - `TripBackupStore.kt`: MediaStore writer (`Documents/HybridDash/`, survives uninstalls) + `TripBackupCodec` (`kotlinx.serialization.json`).
   - `TripRecorder.kt`: logs 1 Hz samples + brake events, keeps trips open across brief `LinkState.ERROR` reconnects, and auto-backups finished trips to `Documents/HybridDash/`.
 - `main/kotlin/com/tomwi/hybriddash/update/`:
   - `AppUpdater.kt`: checks GitHub Releases (`Pixelplanet/hybrid-dash`), downloads flavor-matching `.apk`, and invokes Android's package installer.
-- `main/kotlin/com/tomwi/hybriddash/render/TelemetryCanvasRenderer.kt`: shared Canvas renderer for Auto and Phone preview (`WIDE` and `COMPACT`) including HV power-limit alerts and Thermal HV battery limits / `ΔV` / `R` / intake / fan rows.
-- `main/kotlin/com/tomwi/hybriddash/ui/`: `HvBatteryScreen.kt` (10-block / 180-cell matrix, animated cooling fan, `Win`/`Wout` envelope), `CaptureTab.kt`, `TripInspectorDialog.kt`, `CockpitComponents.kt`.
+- `main/kotlin/com/tomwi/hybriddash/render/TelemetryCanvasRenderer.kt`: shared Canvas renderer for Auto and Phone preview (`WIDE` and `COMPACT`) including HV power-limit alerts and Thermal HV battery limits / `ΔV` / `R` / intake / fan + TPMS bar rows.
+- `main/kotlin/com/tomwi/hybriddash/ui/`: `HvBatteryScreen.kt` (10-block / 180-cell matrix, animated cooling fan, `Win`/`Wout` envelope), `TpmsCard.kt` (4-tire pressures/temps/thresholds), `CaptureTab.kt` (mirrors JSON to `Documents/HybridDash/`), `TripInspectorDialog.kt`, `CockpitComponents.kt`.
 - `main/kotlin/com/tomwi/hybriddash/MainActivity.kt`: 5-tab dark UI (`Dash`, `Health`, `Trips`, `Capture`, `Adapter` with prominent version badge & GitHub updater).
 - `personal/kotlin/com/tomwi/hybriddash/auto/HybridCarAppService.kt`: Android Auto `CarAppService` (`HybridDash Auto`). `public` flavor (`HybridDash Phone`) excludes this folder completely.
 
@@ -81,18 +81,12 @@ Full laptop captures live in `reference/captures/` (`probe-profile-20261126-1838
 
 ## 5. Open Items & Likely Next Tasks
 
-1. **Owner-driven feature & UI iteration:**
-   - Further dashboard layout tweaks, Trip Map enhancements (e.g., pinch-zoom/pan, offline tile background or elevation/efficiency chart next to the map), or setting `MY2022 Drive Replay` / `OBD Adapter` preferences once tested in-car.
-2. **TPMS tire pressures (open investigation):**
-   - Owner's **Tire Assistant** app reads live tire pressures over the exact same OBDLink LX on this car, while OBDb `750` (`ATCEA2A`) commands (`221005`, `221004`, `222021`, `2130`, `2116`, `2115`) and non-`ATCEA` variants returned `NO DATA` even with `ATST64` and open `ATCRA`. Still needs CAN header / framing / formula identification.
-3. **Cold-start warm-up (< 40 °C):**
-   - Both real captures started at `50–57 °C` coolant; capture a true cold start to tune S1a/S1b/S2 transition thresholds in `WarmupStageDetector.kt`.
-4. **Desktop Head Unit (DHU) check:**
-   - Install `extras;google;auto` + `cmdline-tools` in Android Studio SDK Manager, then verify the live Android Auto screen on DHU (see `docs/RELEASE.md`).
-5. **Release signing & Play Internal App Sharing:**
-   - Confirm final `applicationId` and `app_name` with the owner, generate `release.jks` + `keystore.properties` (from `keystore.properties.example`), build `:app:bundlePersonalRelease`, and upload to Internal App Sharing (`docs/RELEASE.md`).
-6. **Minor cleanup:**
-   - Suppress `@Deprecated` override warning on `onStatusChanged` in `GpsTracker.kt` (`@Suppress("OVERRIDE_DEPRECATION")`).
+1. **Cold-start warm-up (< 40 °C):**
+   - Captures so far started at `50–67 °C` coolant; record a true cold start (`< 40 °C`) to tune S1a/S1b/S2 transition thresholds in `WarmupStageDetector.kt` and confirm HV cooling fan `22 1802` ramps above `0%`.
+2. **Decode remaining `7D2 18xx` HV battery flags & Trip Map enhancements:**
+   - Correlate `1800` / `1805` / `1817` / `1828` across higher/lower temperatures and add pinch-zoom/pan to Trip Map.
+3. **Desktop Head Unit (DHU) check & Play Internal App Sharing:**
+   - Verify Android Auto screen on DHU (`.\run-dhu.bat`) and upload `:app:bundlePersonalRelease` to Google Play Internal App Sharing (`docs/RELEASE.md`).
 
 ## 6. Rules That Must Not Be Broken
 

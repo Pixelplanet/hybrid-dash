@@ -25,6 +25,9 @@ enum class SignalRole {
     AC_KW, AUX_V, AUX_CURRENT_A, AUX_TEMP_C, READY_STATE, FUEL_LEVEL_L,
     ODOMETER_KM, SHIFT_GEAR, HV_SOC_MAX, HV_SOC_MIN,
     AUX_CAPACITY_AH, AUX_AH_IN, AUX_AH_OUT, READY_HOURS,
+    TPMS_PRESSURE_1_BAR, TPMS_PRESSURE_2_BAR, TPMS_PRESSURE_3_BAR, TPMS_PRESSURE_4_BAR,
+    TPMS_TEMP_1_C, TPMS_TEMP_2_C, TPMS_TEMP_3_C, TPMS_TEMP_4_C,
+    TPMS_THRESHOLD_1_BAR, TPMS_THRESHOLD_2_BAR, TPMS_THRESHOLD_3_BAR, TPMS_THRESHOLD_4_BAR,
 }
 
 @Serializable
@@ -68,6 +71,8 @@ data class Signal(
 data class ObdCommand(
     val hdr: String,
     val rax: String,
+    val eax: String? = null,
+    val fcm1: Boolean = false,
     val cmd: Map<String, String>,
     val tier: PollTier,
     val confidence: Confidence,

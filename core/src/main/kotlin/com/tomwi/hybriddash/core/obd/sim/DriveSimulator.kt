@@ -163,6 +163,18 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
             AUX_AH_IN to 1514.4,
             AUX_AH_OUT to 114.8,
             READY_HOURS to 93.0,
+            TPMS_PRESSURE_1_BAR to 2.29,
+            TPMS_PRESSURE_2_BAR to 2.28,
+            TPMS_PRESSURE_3_BAR to 2.28,
+            TPMS_PRESSURE_4_BAR to 2.25,
+            TPMS_TEMP_1_C to ambientC + 3.0,
+            TPMS_TEMP_2_C to ambientC + 3.0,
+            TPMS_TEMP_3_C to ambientC + 2.0,
+            TPMS_TEMP_4_C to ambientC + 2.0,
+            TPMS_THRESHOLD_1_BAR to 1.91,
+            TPMS_THRESHOLD_2_BAR to 1.91,
+            TPMS_THRESHOLD_3_BAR to 1.91,
+            TPMS_THRESHOLD_4_BAR to 1.91,
         )
     }
 

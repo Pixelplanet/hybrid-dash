@@ -533,22 +533,33 @@ class TelemetryCanvasRenderer {
             else -> GREEN
         }
         val fanInStr = "${num(t.hvIntakeC, 0, "°")} · ${s.hvFanPct?.let { "%.0f%%".format(Locale.US, it) } ?: "--"}"
-        val cells = listOf(
-            Triple("Coolant", num(t.coolantC, 0, "°C"), thermalColor(t.coolantC, 50.0, 98.0, 105.0, p)),
-            Triple("Engine oil", num(t.oilC, 0, "°C"), thermalColor(t.oilC, 50.0, 105.0, 118.0, p)),
-            Triple("Oil press", num(s.oilPressureKpa, 0, "kPa"), if (s.oilPressureKpa == null) p.dim else AQUA),
-            Triple("Transaxle oil", num(t.transaxleOilC, 0, "°C"), thermalColor(t.transaxleOilC, 15.0, 85.0, 100.0, p)),
-            Triple("MG2 inverter", num(t.inverterMotorC, 0, "°C"), thermalColor(t.inverterMotorC, 10.0, 75.0, 90.0, p)),
-            Triple("Gen inverter", num(t.inverterGeneratorC, 0, "°C"), thermalColor(t.inverterGeneratorC, 10.0, 75.0, 90.0, p)),
-            Triple("Boost conv", num(t.boostConverterC, 0, "°C"), thermalColor(t.boostConverterC, 10.0, 75.0, 90.0, p)),
-            Triple("Inv coolant", num(t.inverterCoolantC, 0, "°C"), thermalColor(t.inverterCoolantC, 10.0, 60.0, 70.0, p)),
-            Triple("HV max / min", "${num(t.hvMaxC, 0, "°")}/${num(t.hvMinC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)),
-            Triple("HV in / fan", fanInStr, if ((s.hvFanPct ?: 0.0) > 60.0) YELLOW else AQUA),
-            Triple("HV ΔV / R", "$dvStr · $rStr", dvCol),
-            Triple("HV Win/Wout", "$winStr/$woutStr kW", limCol),
-            Triple("12 V", format12V(s), if (s.dcdcActive == false) RED else GREEN),
-            Triple("Fuel tank", num(s.fuelLevelL, 1, "L"), if ((s.fuelLevelL ?: 20.0) <= 7.0) RED else AQUA),
-        )
+        val cells = buildList {
+            add(Triple("Coolant", num(t.coolantC, 0, "°C"), thermalColor(t.coolantC, 50.0, 98.0, 105.0, p)))
+            add(Triple("Engine oil", num(t.oilC, 0, "°C"), thermalColor(t.oilC, 50.0, 105.0, 118.0, p)))
+            add(Triple("Oil press", num(s.oilPressureKpa, 0, "kPa"), if (s.oilPressureKpa == null) p.dim else AQUA))
+            add(Triple("Transaxle oil", num(t.transaxleOilC, 0, "°C"), thermalColor(t.transaxleOilC, 15.0, 85.0, 100.0, p)))
+            add(Triple("MG2 inverter", num(t.inverterMotorC, 0, "°C"), thermalColor(t.inverterMotorC, 10.0, 75.0, 90.0, p)))
+            add(Triple("Gen inverter", num(t.inverterGeneratorC, 0, "°C"), thermalColor(t.inverterGeneratorC, 10.0, 75.0, 90.0, p)))
+            add(Triple("Boost conv", num(t.boostConverterC, 0, "°C"), thermalColor(t.boostConverterC, 10.0, 75.0, 90.0, p)))
+            add(Triple("Inv coolant", num(t.inverterCoolantC, 0, "°C"), thermalColor(t.inverterCoolantC, 10.0, 60.0, 70.0, p)))
+            add(Triple("HV max / min", "${num(t.hvMaxC, 0, "°")}/${num(t.hvMinC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)))
+            add(Triple("HV in / fan", fanInStr, if ((s.hvFanPct ?: 0.0) > 60.0) YELLOW else AQUA))
+            add(Triple("HV ΔV / R", "$dvStr · $rStr", dvCol))
+            add(Triple("HV Win/Wout", "$winStr/$woutStr kW", limCol))
+            if (s.tpms.hasData) {
+                val tpCol = when {
+                    s.tpms.tires.any { it.pressureBar != null && it.pressureBar!! <= (it.thresholdBar ?: 1.91) } -> RED
+                    s.tpms.lowPressureAlert -> YELLOW
+                    else -> GREEN
+                }
+                val tpVals = s.tpms.tires.joinToString("/") { it.pressureBar?.let { v -> "%.1f".format(Locale.US, v) } ?: "-" }
+                add(Triple("Tires (bar)", tpVals, tpCol))
+                add(Triple("12 V / Fuel", "${format12V(s)}·${num(s.fuelLevelL, 0, "L")}", if (s.dcdcActive == false) RED else AQUA))
+            } else {
+                add(Triple("12 V", format12V(s), if (s.dcdcActive == false) RED else GREEN))
+                add(Triple("Fuel tank", num(s.fuelLevelL, 1, "L"), if ((s.fuelLevelL ?: 20.0) <= 7.0) RED else AQUA))
+            }
+        }
         val rows = (cells.size + 1) / 2
         val rowH = b.height / rows
         cells.forEachIndexed { i, (name, value, col) ->
@@ -573,17 +584,22 @@ class TelemetryCanvasRenderer {
         val rStr = hb.maxResistanceMOhm?.let { "%.0fmΩ".format(Locale.US, it) } ?: "--"
         val winStr = hb.maxChargeKw?.let { "%.0f".format(Locale.US, it) } ?: "--"
         val woutStr = hb.maxDischargeKw?.let { "+%.0f".format(Locale.US, it) } ?: "--"
-        val cells = listOf(
-            Triple("Coolant", num(t.coolantC, 0, "°C"), thermalColor(t.coolantC, 50.0, 98.0, 105.0, p)),
-            Triple("Engine oil", num(t.oilC, 0, "°C"), thermalColor(t.oilC, 50.0, 105.0, 118.0, p)),
-            Triple("Transaxle oil", num(t.transaxleOilC, 0, "°C"), thermalColor(t.transaxleOilC, 15.0, 85.0, 100.0, p)),
-            Triple("MG2 inverter", num(t.inverterMotorC, 0, "°C"), thermalColor(t.inverterMotorC, 10.0, 75.0, 90.0, p)),
-            Triple("HV max / in", "${num(t.hvMaxC, 0, "°")}/${num(t.hvIntakeC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)),
-            Triple("HV ΔV / R", "$dvStr · $rStr", if ((hb.deltaV ?: 0.0) >= 0.2) YELLOW else GREEN),
-            Triple("HV Win/Wout", "$winStr/$woutStr kW", if (hb.dischargeLimited || hb.chargeLimited) YELLOW else AQUA),
-            Triple("12 V", format12V(s), if (s.dcdcActive == false) RED else GREEN),
-            Triple("Fuel tank", num(s.fuelLevelL, 1, "L"), if ((s.fuelLevelL ?: 20.0) <= 7.0) RED else AQUA),
-        )
+        val cells = buildList {
+            add(Triple("Coolant", num(t.coolantC, 0, "°C"), thermalColor(t.coolantC, 50.0, 98.0, 105.0, p)))
+            add(Triple("Engine oil", num(t.oilC, 0, "°C"), thermalColor(t.oilC, 50.0, 105.0, 118.0, p)))
+            add(Triple("Transaxle oil", num(t.transaxleOilC, 0, "°C"), thermalColor(t.transaxleOilC, 15.0, 85.0, 100.0, p)))
+            add(Triple("MG2 inverter", num(t.inverterMotorC, 0, "°C"), thermalColor(t.inverterMotorC, 10.0, 75.0, 90.0, p)))
+            add(Triple("HV max / in", "${num(t.hvMaxC, 0, "°")}/${num(t.hvIntakeC, 0, "°")}", thermalColor(t.hvMaxC, 10.0, 38.0, 46.0, p)))
+            add(Triple("HV ΔV / R", "$dvStr · $rStr", if ((hb.deltaV ?: 0.0) >= 0.2) YELLOW else GREEN))
+            add(Triple("HV Win/Wout", "$winStr/$woutStr kW", if (hb.dischargeLimited || hb.chargeLimited) YELLOW else AQUA))
+            if (s.tpms.hasData) {
+                val tpCol = if (s.tpms.lowPressureAlert) YELLOW else GREEN
+                val tpVals = s.tpms.tires.joinToString("/") { it.pressureBar?.let { v -> "%.1f".format(Locale.US, v) } ?: "-" }
+                add(Triple("Tires (bar)", tpVals, tpCol))
+            }
+            add(Triple("12 V", format12V(s), if (s.dcdcActive == false) RED else GREEN))
+            add(Triple("Fuel tank", num(s.fuelLevelL, 1, "L"), if ((s.fuelLevelL ?: 20.0) <= 7.0) RED else AQUA))
+        }
         val rowH = b.height / cells.size
         val labelSize = minOf(rowH * 0.46f, b.width * 0.062f)
         val valueSize = minOf(rowH * 0.50f, b.width * 0.060f)

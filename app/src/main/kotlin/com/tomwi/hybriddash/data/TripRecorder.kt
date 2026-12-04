@@ -153,6 +153,14 @@ class TripRecorder(
                             hvMaxRMOhm = state.hvBattery.maxResistanceMOhm,
                             hvIntakeC = state.hvBattery.intakeAirC,
                             hvFanPct = state.hvFanPct,
+                            tpmsP1Bar = state.tpms.tires.getOrNull(0)?.pressureBar,
+                            tpmsP2Bar = state.tpms.tires.getOrNull(1)?.pressureBar,
+                            tpmsP3Bar = state.tpms.tires.getOrNull(2)?.pressureBar,
+                            tpmsP4Bar = state.tpms.tires.getOrNull(3)?.pressureBar,
+                            tpmsT1C = state.tpms.tires.getOrNull(0)?.tempC,
+                            tpmsT2C = state.tpms.tires.getOrNull(1)?.tempC,
+                            tpmsT3C = state.tpms.tires.getOrNull(2)?.tempC,
+                            tpmsT4C = state.tpms.tires.getOrNull(3)?.tempC,
                         ),
                     )
                     db.updateTripTotals(

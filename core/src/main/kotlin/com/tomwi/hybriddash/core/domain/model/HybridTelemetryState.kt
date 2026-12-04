@@ -63,6 +63,29 @@ data class HvBatteryHealth(
     val chargeLimited: Boolean = false,
 )
 
+data class TpmsTire(
+    val slot: Int,
+    val label: String,
+    val pressureBar: Double? = null,
+    val tempC: Double? = null,
+    val thresholdBar: Double? = null,
+)
+
+data class TpmsState(
+    val tires: List<TpmsTire> = emptyList(),
+) {
+    val hasData: Boolean
+        get() = tires.any { it.pressureBar != null || it.tempC != null }
+    val minPressureBar: Double?
+        get() = tires.mapNotNull { it.pressureBar }.minOrNull()
+    val lowPressureAlert: Boolean
+        get() = tires.any { tire ->
+            val p = tire.pressureBar ?: return@any false
+            val thr = tire.thresholdBar ?: 1.95
+            p <= thr + 0.15
+        }
+}
+
 data class Temperatures(
     val coolantC: Double? = null,
     val catalystC: Double? = null,
@@ -153,6 +176,7 @@ data class HybridTelemetryState(
     val readyHours: Double? = null,
     val hvFanPct: Double? = null,
     val hvBattery: HvBatteryHealth = HvBatteryHealth(),
+    val tpms: TpmsState = TpmsState(),
     val temps: Temperatures = Temperatures(),
     val gpsLat: Double? = null,
     val gpsLon: Double? = null,

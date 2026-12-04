@@ -139,6 +139,14 @@ object TripBackupCodec {
                             putNullable("hv_max_r_mohm", s.hvMaxRMOhm)
                             putNullable("hv_intake_c", s.hvIntakeC)
                             putNullable("hv_fan_pct", s.hvFanPct)
+                            putNullable("tpms_p1_bar", s.tpmsP1Bar)
+                            putNullable("tpms_p2_bar", s.tpmsP2Bar)
+                            putNullable("tpms_p3_bar", s.tpmsP3Bar)
+                            putNullable("tpms_p4_bar", s.tpmsP4Bar)
+                            putNullable("tpms_t1_c", s.tpmsT1C)
+                            putNullable("tpms_t2_c", s.tpmsT2C)
+                            putNullable("tpms_t3_c", s.tpmsT3C)
+                            putNullable("tpms_t4_c", s.tpmsT4C)
                         },
                     )
                 }
@@ -218,6 +226,14 @@ object TripBackupCodec {
                 hvMaxRMOhm = s.dbl("hv_max_r_mohm"),
                 hvIntakeC = s.dbl("hv_intake_c"),
                 hvFanPct = s.dbl("hv_fan_pct"),
+                tpmsP1Bar = s.dbl("tpms_p1_bar"),
+                tpmsP2Bar = s.dbl("tpms_p2_bar"),
+                tpmsP3Bar = s.dbl("tpms_p3_bar"),
+                tpmsP4Bar = s.dbl("tpms_p4_bar"),
+                tpmsT1C = s.dbl("tpms_t1_c"),
+                tpmsT2C = s.dbl("tpms_t2_c"),
+                tpmsT3C = s.dbl("tpms_t3_c"),
+                tpmsT4C = s.dbl("tpms_t4_c"),
             )
         }.orEmpty()
         return TripBundleEntry(summary = summary, samples = samples, brakeEvents = brakesArr)

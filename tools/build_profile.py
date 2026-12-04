@@ -117,6 +117,22 @@ SPEC = [
     (UX, "7D2", "22", "15E8", None, None, "slow", "verified_2022", True,
      {"UX_12V_AH_IN": "AUX_AH_IN", "UX_12V_AH_OUT": "AUX_AH_OUT", "UX_READY_HOURS": "READY_HOURS"},
      "12V battery lifetime Ah in/out and READY hours."),
+    (COROLLA, "750", "21", "30", None, None, "slow", "verified_2022", True,
+     {
+         "COROLLAHYBRID_TP_FL": "TPMS_PRESSURE_1_BAR",
+         "COROLLAHYBRID_TP_FR": "TPMS_PRESSURE_2_BAR",
+         "COROLLAHYBRID_TP_RL": "TPMS_PRESSURE_3_BAR",
+         "COROLLAHYBRID_TP_RR": "TPMS_PRESSURE_4_BAR",
+     },
+     "TPMS 4 tire pressures (bar) via extended addressing 750:2A (verified MY2022 Dec 4 capture)."),
+    (COROLLA, "750", "21", "16", None, None, "slow", "verified_2022", True,
+     {
+         "COROLLAHYBRID_TT_FL": "TPMS_TEMP_1_C",
+         "COROLLAHYBRID_TT_FR": "TPMS_TEMP_2_C",
+         "COROLLAHYBRID_TT_RL": "TPMS_TEMP_3_C",
+         "COROLLAHYBRID_TT_RR": "TPMS_TEMP_4_C",
+     },
+     "TPMS 4 tire temperatures (C) via extended addressing 750:2A (verified MY2022 Dec 4 capture)."),
 
     # --- Alternates verified on MY2022: kept disabled to avoid duplicate polling ---
     (COROLLA, "7D2", "22", "1F9A", None, None, "fast", "verified_2022", False,
@@ -237,16 +253,37 @@ CUSTOM_COMMANDS = [
         "enabled": True,
         "source": "Owner-MY2022-Capture",
         "note": "10 NiMH HV battery block internal resistances (mOhm).",
-        "signals": [
-            {
-                "id": f"MY22_HV_BLK_R_{i}",
-                "name": f"HV battery block {i} internal resistance",
-                "fmt": {"bix": (i - 1) * 8, "len": 8, "mul": 1, "div": 1, "add": 0, "unit": "mOhm"},
-                "role": f"HV_BLK_R_{i}",
-            }
-            for i in range(1, 11)
-        ],
-    },
+            "signals": [
+                {
+                    "id": f"MY22_HV_BLK_R_{i}",
+                    "name": f"HV battery block {i} internal resistance",
+                    "fmt": {"bix": (i - 1) * 8, "len": 8, "mul": 1, "div": 1, "add": 0, "unit": "mOhm"},
+                    "role": f"HV_BLK_R_{i}",
+                }
+                for i in range(1, 11)
+            ],
+        },
+        {
+            "hdr": "750",
+            "rax": "758",
+            "eax": "2A",
+            "fcm1": True,
+            "cmd": {"21": "32"},
+            "tier": "slow",
+            "confidence": "verified_2022",
+            "enabled": True,
+            "source": "Owner-MY2022-Capture",
+            "note": "TPMS 4 tire low-pressure warning thresholds (bar) via extended addressing 750:2A (verified Dec 4 capture).",
+            "signals": [
+                {
+                    "id": f"MY22_TPMS_THR_{i}",
+                    "name": f"TPMS tire {i} warning threshold",
+                    "fmt": {"bix": (i - 1) * 8, "len": 8, "mul": 1, "div": 58, "add": -0.5, "nullmin": 0, "unit": "bars"},
+                    "role": f"TPMS_THRESHOLD_{i}_BAR",
+                }
+                for i in range(1, 5)
+            ],
+        },
 ]
 
 
@@ -275,6 +312,11 @@ def main():
             assert len(signals) == len(roles), f"{src} {svc}{pid}: missing {set(roles) - {s['id'] for s in signals}}"
         cmd = {"hdr": hdr or c["hdr"], "rax": rax or c["rax"], "cmd": {svc: pid}, "tier": tier,
                "confidence": conf, "enabled": enabled, "source": src}
+        if c.get("eax"):
+            cmd["eax"] = c["eax"]
+            cmd["fcm1"] = True
+        elif c.get("fcm1"):
+            cmd["fcm1"] = True
         if note:
             cmd["note"] = note
         cmd["signals"] = signals

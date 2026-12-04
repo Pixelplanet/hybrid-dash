@@ -280,6 +280,13 @@ class DomainTest {
             SignalRole.AUX_AH_IN to 1514.4,
             SignalRole.AUX_AH_OUT to 114.8,
             SignalRole.READY_HOURS to 93.0,
+            SignalRole.TPMS_PRESSURE_1_BAR to 2.29,
+            SignalRole.TPMS_PRESSURE_2_BAR to 2.28,
+            SignalRole.TPMS_PRESSURE_3_BAR to 2.28,
+            SignalRole.TPMS_PRESSURE_4_BAR to 2.03,
+            SignalRole.TPMS_TEMP_1_C to 17.0,
+            SignalRole.TPMS_TEMP_4_C to 14.0,
+            SignalRole.TPMS_THRESHOLD_4_BAR to 1.91,
             SignalRole.HV_INTAKE_C to 7.77,
             SignalRole.HV_BLK_MIN_IDX to 4.0,
             SignalRole.HV_BLK_MAX_IDX to 9.0,
@@ -311,6 +318,9 @@ class DomainTest {
         assertEquals(1514.4, dischargeState.auxAhIn!!, 0.1)
         assertEquals(114.8, dischargeState.auxAhOut!!, 0.1)
         assertEquals(93.0, dischargeState.readyHours!!, 0.1)
+        assertTrue(dischargeState.tpms.hasData)
+        assertEquals(2.03, dischargeState.tpms.minPressureBar!!, 0.01)
+        assertTrue(dischargeState.tpms.lowPressureAlert)
         assertTrue(hb.dischargeLimited)
         assertFalse(hb.chargeLimited)
 

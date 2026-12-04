@@ -16,6 +16,8 @@ import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.domain.model.PowerFlow
 import com.tomwi.hybriddash.core.domain.model.PowerMode
 import com.tomwi.hybriddash.core.domain.model.Temperatures
+import com.tomwi.hybriddash.core.domain.model.TpmsState
+import com.tomwi.hybriddash.core.domain.model.TpmsTire
 import com.tomwi.hybriddash.core.obd.polling.PollStats
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.SignalRole.*
@@ -268,6 +270,15 @@ class TelemetryAssembler(
             chargeLimited = chargeLimited,
         )
 
+        val tpmsState = TpmsState(
+            tires = listOf(
+                TpmsTire(1, "FL (S1)", get(TPMS_PRESSURE_1_BAR), get(TPMS_TEMP_1_C), get(TPMS_THRESHOLD_1_BAR)),
+                TpmsTire(2, "FR (S2)", get(TPMS_PRESSURE_2_BAR), get(TPMS_TEMP_2_C), get(TPMS_THRESHOLD_2_BAR)),
+                TpmsTire(3, "RL (S3)", get(TPMS_PRESSURE_3_BAR), get(TPMS_TEMP_3_C), get(TPMS_THRESHOLD_3_BAR)),
+                TpmsTire(4, "RR (S4)", get(TPMS_PRESSURE_4_BAR), get(TPMS_TEMP_4_C), get(TPMS_THRESHOLD_4_BAR)),
+            ),
+        )
+
         return HybridTelemetryState(
             link = LinkState.LIVE,
             source = source,
@@ -329,6 +340,7 @@ class TelemetryAssembler(
             readyHours = get(READY_HOURS),
             hvFanPct = get(HV_FAN_PCT),
             hvBattery = hvBatteryHealth,
+            tpms = tpmsState,
             temps = Temperatures(
                 coolantC = coolant,
                 catalystC = get(CATALYST_C),

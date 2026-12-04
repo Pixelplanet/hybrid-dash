@@ -38,6 +38,7 @@ class ReplayElmAdapter(
 
     private var header = "7DF"
     private var raxFilter: String? = null
+    private var eaxFilter: String? = null
     private var protocol = "6"
     private var startClockMs: Long? = null
     private var cursor = 0
@@ -47,6 +48,7 @@ class ReplayElmAdapter(
     override suspend fun connect() {
         header = "7DF"
         raxFilter = null
+        eaxFilter = null
         protocol = "6"
         startClockMs = null
         cursor = 0
@@ -68,6 +70,7 @@ class ReplayElmAdapter(
             cmd.startsWith("ATSP") -> "OK".also { protocol = cmd.removePrefix("ATSP") }
             cmd.startsWith("ATSH") -> "OK".also { header = cmd.removePrefix("ATSH") }
             cmd.startsWith("ATCRA") -> "OK".also { raxFilter = cmd.removePrefix("ATCRA").ifEmpty { null } }
+            cmd.startsWith("ATCEA") -> "OK".also { eaxFilter = cmd.removePrefix("ATCEA").ifEmpty { null } }
             cmd.startsWith("AT") -> "OK"
             cmd.startsWith("ST") -> "OK"
             else -> respond(cmd)
@@ -98,11 +101,13 @@ class ReplayElmAdapter(
             "Replay car received a non read-only request: $request"
         }
         advanceClock()
-        val command = profile.commands.firstOrNull { it.hdr == header && it.request == request }
+        val command = profile.commands.firstOrNull {
+            it.hdr == header && it.request == request && it.eax == eaxFilter
+        }
         if (command == null || command.key in unsupported) return "NO DATA"
         if (raxFilter != null && command.rax != raxFilter) return "NO DATA"
         val dataHex = latestHex[command.key] ?: return "NO DATA"
-        return formatFrames(command.rax, buildPayload(command, dataHex))
+        return formatFrames(command.rax, buildPayload(command, dataHex), command.eax)
     }
 
     private fun buildPayload(command: ObdCommand, dataHex: String): ByteArray {
@@ -114,13 +119,17 @@ class ReplayElmAdapter(
         return echo + data
     }
 
-    private fun formatFrames(id: String, payload: ByteArray): String {
+    private fun formatFrames(id: String, payload: ByteArray, eax: String? = null): String {
         fun hex(bytes: List<Byte>) = bytes.joinToString("") { "%02X".format(it) }
         val bytes = payload.toList()
-        if (bytes.size <= 7) return id + "%02X".format(bytes.size) + hex(bytes)
-        val lines = mutableListOf(id + "1%03X".format(bytes.size) + hex(bytes.take(6)))
-        bytes.drop(6).chunked(7).forEachIndexed { i, chunk ->
-            lines += id + "2%X".format((i + 1) % 16) + hex(chunk + List(7 - chunk.size) { 0 })
+        val prefix = eax.orEmpty()
+        val maxSf = if (eax != null) 6 else 7
+        val firstChunk = if (eax != null) 5 else 6
+        val cfChunk = if (eax != null) 6 else 7
+        if (bytes.size <= maxSf) return id + prefix + "%02X".format(bytes.size) + hex(bytes)
+        val lines = mutableListOf(id + prefix + "1%03X".format(bytes.size) + hex(bytes.take(firstChunk)))
+        bytes.drop(firstChunk).chunked(cfChunk).forEachIndexed { i, chunk ->
+            lines += id + prefix + "2%X".format((i + 1) % 16) + hex(chunk + List(cfChunk - chunk.size) { 0 })
         }
         return lines.joinToString("\r")
     }
