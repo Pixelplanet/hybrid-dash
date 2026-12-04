@@ -86,6 +86,26 @@ data class TpmsState(
         }
 }
 
+data class DiagnosticExtras(
+    val steeringAngleDeg: Double? = null,
+    val yawRateDps: Double? = null,
+    val knockLearnedDeg: Double? = null,
+    val knockFeedbackDeg: Double? = null,
+    val misfireTotal: Int? = null,
+    val misfireCyl1: Int? = null,
+    val misfireCyl2: Int? = null,
+    val misfireCyl3: Int? = null,
+    val misfireCyl4: Int? = null,
+) {
+    val totalPerCylinderMisfires: Int?
+        get() {
+            val counts = listOfNotNull(misfireCyl1, misfireCyl2, misfireCyl3, misfireCyl4)
+            return if (counts.isEmpty()) null else counts.sum()
+        }
+    val hasAnyMisfire: Boolean
+        get() = (misfireTotal ?: 0) > 0 || (totalPerCylinderMisfires ?: 0) > 0
+}
+
 data class Temperatures(
     val coolantC: Double? = null,
     val catalystC: Double? = null,
@@ -177,6 +197,7 @@ data class HybridTelemetryState(
     val hvFanPct: Double? = null,
     val hvBattery: HvBatteryHealth = HvBatteryHealth(),
     val tpms: TpmsState = TpmsState(),
+    val diagnostics: DiagnosticExtras = DiagnosticExtras(),
     val temps: Temperatures = Temperatures(),
     val gpsLat: Double? = null,
     val gpsLon: Double? = null,

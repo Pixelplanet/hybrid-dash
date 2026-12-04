@@ -125,6 +125,22 @@ class ObdDecodingTest {
         val tpmsThr = "7582A100761328C8C8C\r7582A218C0000000000"
         assertEquals(1.914, decode("750.2132", tpmsThr, SignalRole.TPMS_THRESHOLD_1_BAR)!!, 0.01)
         assertEquals(1.914, decode("750.2132", tpmsThr, SignalRole.TPMS_THRESHOLD_4_BAR)!!, 0.01)
+
+        // Real Dec 4 diagnostic extras (knock, misfires, yaw rate, steering wheel angle)
+        val knockRaw = "7080762105C82607FA0"
+        assertEquals(19.0, decode("700.22105C", knockRaw, SignalRole.KNOCK_LEARNED_DEG)!!, 0.1)
+        assertEquals(-3.0, decode("700.22105C", knockRaw, SignalRole.KNOCK_FEEDBACK_DEG)!!, 0.1)
+
+        val misAllRaw = "70810086210A5000108\r7082100FF0000000000"
+        assertEquals(0.0, decode("700.2210A5", misAllRaw, SignalRole.MISFIRE_TOTAL)!!, 0.01)
+
+        val misCylRaw = "708076210A700000000"
+        assertEquals(0.0, decode("700.2210A7", misCylRaw, SignalRole.MISFIRE_CYL_1)!!, 0.01)
+        assertEquals(0.0, decode("700.2210A7", misCylRaw, SignalRole.MISFIRE_CYL_4)!!, 0.01)
+
+        val steerRaw = "7B8100961470000807F\r7B821F6000000000000"
+        assertEquals(0.0, decode("7B0.2147", steerRaw, SignalRole.YAW_RATE_DPS)!!, 0.01)
+        assertEquals(-1.0, decode("7B0.2147", steerRaw, SignalRole.STEER_ANGLE_DEG)!!, 0.05)
     }
 
     @Test fun `client hardens protocol fallback, 7DF filter clearing, and explicit flow control`() = runTest {

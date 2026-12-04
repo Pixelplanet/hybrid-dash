@@ -175,6 +175,15 @@ class DriveSimulator(private val ambientC: Double = 20.0) {
             TPMS_THRESHOLD_2_BAR to 1.91,
             TPMS_THRESHOLD_3_BAR to 1.91,
             TPMS_THRESHOLD_4_BAR to 1.91,
+            YAW_RATE_DPS to 0.0,
+            STEER_ANGLE_DEG to 0.0,
+            KNOCK_LEARNED_DEG to 19.0,
+            KNOCK_FEEDBACK_DEG to -3.0,
+            MISFIRE_TOTAL to 0.0,
+            MISFIRE_CYL_1 to 0.0,
+            MISFIRE_CYL_2 to 0.0,
+            MISFIRE_CYL_3 to 0.0,
+            MISFIRE_CYL_4 to 0.0,
         )
     }
 

@@ -12,6 +12,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 enum class ProbePreset(val title: String, val subtitle: String) {
+    DIAGNOSTIC_EXTRAS(
+        "Diagnostic Extras Hunt",
+        "Probes 32 unverified M20A-FXS & chassis extras: 4-wheel speeds, electric water pump, D-4S fuel rail, VVT-iE, GPF, HVAC & EPB",
+    ),
     MISSING_PIDS(
         "Missing PIDs Hunt",
         "TPMS Mode 21 sweep (750:2A 2101..213F), extra 7D2 battery registers, 12V/DC-DC & cold-start temps",
@@ -95,6 +99,8 @@ object ObdProbeRunner {
     private val eaxRegex = Regex("[0-9A-F]{2}")
 
     fun buildPresetRequests(preset: ProbePreset, profile: VehicleProfile): List<ProbeRequest> = when (preset) {
+        ProbePreset.DIAGNOSTIC_EXTRAS -> buildDiagnosticExtrasRequests()
+
         ProbePreset.MISSING_PIDS -> buildList {
             addAll(buildTpmsDiscoveryRequests())
             addAll(buildHvBatteryCellRequests())
@@ -135,6 +141,47 @@ object ObdProbeRunner {
             )
         }
     }
+
+    private fun buildDiagnosticExtrasRequests(): List<ProbeRequest> = listOf(
+        // Chassis / brakes / cluster
+        ProbeRequest("7B0", "7B8", "21", "03", label = "4-Wheel Speeds 7B0 2103"),
+        ProbeRequest("7D2", "7DA", "22", "1075", label = "HV 4-Wheel Speeds 7D2 221075"),
+        ProbeRequest("7B1", "7B9", "22", "1003", label = "VSC 4-Wheel Speeds 7B1 221003"),
+        ProbeRequest("7B0", "7B8", "21", "07", label = "Wheel Cylinder Pressure 7B0 2107"),
+        ProbeRequest("7B0", "7B8", "21", "5A", label = "TRC / VSC Status 7B0 215A"),
+        ProbeRequest("7B0", "7B8", "22", "1045", label = "EPB Actuator Status 7B0 221045"),
+        ProbeRequest("7B0", "7B8", "22", "104C", label = "Brake Pedal Stroke 7B0 22104C"),
+        ProbeRequest("7C0", "7C8", "21", "41", label = "Distance Since Oil Change 7C0 2141"),
+        // Cooling / oil / pumps
+        ProbeRequest("700", "708", "22", "1043", label = "Electric Water Pump RPM/Target 700 221043"),
+        ProbeRequest("700", "708", "22", "1046", label = "Radiator Cooling Fan Duty 700 221046"),
+        ProbeRequest("700", "708", "22", "2827", label = "Electric Water Pump Duty 700 222827"),
+        ProbeRequest("700", "708", "22", "2829", label = "Electric Thermostat Duty 700 222829"),
+        ProbeRequest("700", "708", "22", "2848", label = "Oil Pressure Control Valve 700 222848"),
+        ProbeRequest("7D2", "7DA", "22", "1112", label = "Inverter Water Pump Duty 7D2 221112"),
+        // D-4S fuel & VVT-iE
+        ProbeRequest("700", "708", "22", "1F6D", label = "Fuel Rail High/Low Pressure 700 221F6D"),
+        ProbeRequest("700", "708", "22", "106A", label = "Fuel Pump Duty Ratio 700 22106A"),
+        ProbeRequest("700", "708", "22", "1018", label = "D-4S Injector Port/Direct Mode 700 221018"),
+        ProbeRequest("700", "708", "22", "1017", label = "Injection Volume 700 221017"),
+        ProbeRequest("700", "708", "22", "106F", label = "Intake VVT Target Angle 700 22106F"),
+        ProbeRequest("700", "708", "22", "1087", label = "Intake VVT Actual Angle 700 221087"),
+        ProbeRequest("700", "708", "22", "1088", label = "Exhaust VVT Actual Angle 700 221088"),
+        ProbeRequest("700", "708", "22", "2843", label = "VVT-iE Opening Angle 700 222843"),
+        // Emissions / service
+        ProbeRequest("700", "708", "22", "1105", label = "GPF / PM Accumulation Ratio 700 221105"),
+        ProbeRequest("700", "708", "22", "1F7A", label = "Particulate Diff Pressure 700 221F7A"),
+        ProbeRequest("700", "708", "22", "1F3E", label = "Catalyst B1S2 Temp 700 221F3E"),
+        ProbeRequest("700", "708", "22", "106C", label = "Distance Since 12V Disconnect 700 22106C"),
+        // HVAC (7C4)
+        ProbeRequest("7C4", "7CC", "21", "3C", label = "HVAC Blower Speed Level 7C4 213C"),
+        ProbeRequest("7C4", "7CC", "21", "49", label = "A/C Compressor RPM 7C4 2149"),
+        ProbeRequest("7C4", "7CC", "21", "4B", label = "Evaporator Fin Temp 7C4 214B"),
+        ProbeRequest("7C4", "7CC", "21", "B1", label = "Windshield Glass Humidity 7C4 21B1"),
+        // Remaining undecoded 7D2 battery registers
+        ProbeRequest("7D2", "7DA", "22", "1805", label = "HV Battery Register 1805 (SOH/Delta-SOC)", fcm1Hint = true),
+        ProbeRequest("7D2", "7DA", "22", "1800", label = "HV Battery Block 1800 (32B)", fcm1Hint = true),
+    )
 
     private fun buildHvBatteryCellRequests(): List<ProbeRequest> = buildList {
         val batteryDids = listOf(

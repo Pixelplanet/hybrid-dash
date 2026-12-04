@@ -165,4 +165,18 @@ class ObdProbeRunnerTest {
             com.tomwi.hybriddash.core.obd.protocol.ObdSafety.requireReadOnly(r.service, r.pid)
         }
     }
+
+    @Test fun `diagnostic extras preset builds 32 read-only candidates across vehicle systems`() {
+        val profile = VehicleProfile.load()
+        val extras = ObdProbeRunner.buildPresetRequests(ProbePreset.DIAGNOSTIC_EXTRAS, profile)
+        assertEquals(32, extras.size)
+        assertTrue(extras.any { it.hdr == "7B0" && it.service == "21" && it.pid == "03" })
+        assertTrue(extras.any { it.hdr == "700" && it.service == "22" && it.pid == "1043" })
+        assertTrue(extras.any { it.hdr == "700" && it.service == "22" && it.pid == "1F6D" })
+        assertTrue(extras.any { it.hdr == "7C4" && it.service == "21" && it.pid == "3C" })
+        assertTrue(extras.any { it.hdr == "7D2" && it.service == "22" && it.pid == "1112" })
+        extras.forEach { r ->
+            com.tomwi.hybriddash.core.obd.protocol.ObdSafety.requireReadOnly(r.service, r.pid)
+        }
+    }
 }

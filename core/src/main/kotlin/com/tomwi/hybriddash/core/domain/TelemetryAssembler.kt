@@ -8,6 +8,7 @@ import com.tomwi.hybriddash.core.domain.calculator.FuelLevelFilter
 import com.tomwi.hybriddash.core.domain.calculator.PowerCalculator
 import com.tomwi.hybriddash.core.domain.calculator.WarmupStageDetector
 import com.tomwi.hybriddash.core.domain.model.BrakeState
+import com.tomwi.hybriddash.core.domain.model.DiagnosticExtras
 import com.tomwi.hybriddash.core.domain.model.GpsFix
 import com.tomwi.hybriddash.core.domain.model.HvBatteryBlock
 import com.tomwi.hybriddash.core.domain.model.HvBatteryHealth
@@ -341,6 +342,17 @@ class TelemetryAssembler(
             hvFanPct = get(HV_FAN_PCT),
             hvBattery = hvBatteryHealth,
             tpms = tpmsState,
+            diagnostics = DiagnosticExtras(
+                steeringAngleDeg = get(STEER_ANGLE_DEG),
+                yawRateDps = get(YAW_RATE_DPS),
+                knockLearnedDeg = get(KNOCK_LEARNED_DEG),
+                knockFeedbackDeg = get(KNOCK_FEEDBACK_DEG),
+                misfireTotal = get(MISFIRE_TOTAL)?.toInt(),
+                misfireCyl1 = get(MISFIRE_CYL_1)?.toInt(),
+                misfireCyl2 = get(MISFIRE_CYL_2)?.toInt(),
+                misfireCyl3 = get(MISFIRE_CYL_3)?.toInt(),
+                misfireCyl4 = get(MISFIRE_CYL_4)?.toInt(),
+            ),
             temps = Temperatures(
                 coolantC = coolant,
                 catalystC = get(CATALYST_C),

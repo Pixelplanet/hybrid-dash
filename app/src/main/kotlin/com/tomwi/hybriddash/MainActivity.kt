@@ -88,6 +88,9 @@ import com.tomwi.hybriddash.ui.CaptureTab
 import com.tomwi.hybriddash.ui.CockpitCard
 import com.tomwi.hybriddash.ui.CockpitColors
 import com.tomwi.hybriddash.ui.CockpitNavIcon
+import com.tomwi.hybriddash.ui.CustomDashboardSection
+import com.tomwi.hybriddash.ui.CustomTileEntry
+import com.tomwi.hybriddash.ui.CustomTileId
 import com.tomwi.hybriddash.ui.HvBatteryCompactCard
 import com.tomwi.hybriddash.ui.HvBatteryDetailCard
 import com.tomwi.hybriddash.ui.LinearMeterBar
@@ -258,6 +261,10 @@ class MainActivity : ComponentActivity() {
                             when (activeTab) {
                                 PhoneTab.DASHBOARD -> DashboardTab(
                                     state = state,
+                                    customTiles = config.customTiles,
+                                    onToggleTile = { app.settings.toggleCustomTile(it) },
+                                    onMoveTile = { id, delta -> app.settings.moveCustomTile(id, delta) },
+                                    onResetTiles = { app.settings.resetCustomTiles() },
                                     onOpenAutoPreview = { showAutoPreview = true },
                                     onOpenBatteryDetails = { activeTab = PhoneTab.HEALTH },
                                 )
@@ -336,9 +343,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DashboardTab(
     state: HybridTelemetryState,
+    customTiles: List<CustomTileEntry>,
+    onToggleTile: (CustomTileId) -> Unit,
+    onMoveTile: (CustomTileId, Int) -> Unit,
+    onResetTiles: () -> Unit,
     onOpenAutoPreview: () -> Unit,
     onOpenBatteryDetails: () -> Unit,
 ) {
+    var showCustomPage by rememberSaveable { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -406,6 +419,35 @@ private fun DashboardTab(
                     Text("Auto View", fontSize = 12.sp)
                 }
             }
+        }
+
+        // Mode switcher: Fixed Cockpit vs Customizable Premade-Tile Advanced Page
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = !showCustomPage,
+                onClick = { showCustomPage = false },
+                label = { Text("Cockpit") },
+            )
+            FilterChip(
+                selected = showCustomPage,
+                onClick = { showCustomPage = true },
+                label = { Text("Custom & Advanced") },
+            )
+        }
+
+        if (showCustomPage) {
+            CustomDashboardSection(
+                state = state,
+                tiles = customTiles,
+                onToggleTile = onToggleTile,
+                onMoveTile = onMoveTile,
+                onResetTiles = onResetTiles,
+                onOpenBatteryDetails = onOpenBatteryDetails,
+            )
+            return
         }
 
         // 1) Hero Power Flow card

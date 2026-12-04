@@ -202,7 +202,7 @@ fun CaptureTab(
 
         CockpitCard {
             SectionHeader("Preset Probes")
-            val primaryPreset = ProbePreset.MISSING_PIDS
+            val primaryPreset = ProbePreset.DIAGNOSTIC_EXTRAS
             Button(
                 enabled = !running && !isMoving && !adapterMissing,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

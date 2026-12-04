@@ -5,6 +5,7 @@ import com.tomwi.hybriddash.R
 import com.tomwi.hybriddash.core.domain.calculator.BsfcCalculator
 import com.tomwi.hybriddash.core.domain.model.BrakeEvent
 import com.tomwi.hybriddash.core.domain.model.BrakeState
+import com.tomwi.hybriddash.core.domain.model.DiagnosticExtras
 import com.tomwi.hybriddash.core.domain.model.HvBatteryBlock
 import com.tomwi.hybriddash.core.domain.model.HvBatteryHealth
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
@@ -192,6 +193,17 @@ class RecordedDrivePlayer(private val context: Context) {
                         chargeLimited = winKw < -0.5 && hvKw <= winKw * 0.85,
                     ),
                     tpms = tpms,
+                    diagnostics = DiagnosticExtras(
+                        steeringAngleDeg = ((s.lateralG ?: 0.0) * 180.0).coerceIn(-450.0, 450.0),
+                        yawRateDps = ((s.lateralG ?: 0.0) * 35.0),
+                        knockLearnedDeg = 19.0,
+                        knockFeedbackDeg = -3.0,
+                        misfireTotal = 0,
+                        misfireCyl1 = 0,
+                        misfireCyl2 = 0,
+                        misfireCyl3 = 0,
+                        misfireCyl4 = 0,
+                    ),
                     temps = Temperatures(
                         coolantC = s.coolantC,
                         catalystC = s.catalystC,

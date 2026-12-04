@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.tomwi.hybriddash.ui.CustomTileEntry
+import com.tomwi.hybriddash.ui.CustomTileId
+import com.tomwi.hybriddash.ui.CustomTileLayout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +29,7 @@ data class ObdConfig(
     val deviceName: String? = null,
     val driveHeroMode: DriveHeroMode = DriveHeroMode.POWER_FLOW,
     val githubToken: String = "",
+    val customTiles: List<CustomTileEntry> = CustomTileLayout.defaults(),
 )
 
 data class BondedDevice(val name: String, val address: String)
@@ -78,6 +82,7 @@ class ObdSettings(context: Context) {
             deviceName = prefs.getString(KEY_NAME, null),
             driveHeroMode = heroMode,
             githubToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty(),
+            customTiles = CustomTileLayout.decode(prefs.getString(KEY_CUSTOM_TILES, null)),
         )
     }
 
@@ -95,6 +100,23 @@ class ObdSettings(context: Context) {
         val clean = token.trim()
         prefs.edit { putString(KEY_GITHUB_TOKEN, clean) }
         _config.value = _config.value.copy(githubToken = clean)
+    }
+
+    fun toggleCustomTile(id: CustomTileId) {
+        updateCustomTiles(CustomTileLayout.toggle(_config.value.customTiles, id))
+    }
+
+    fun moveCustomTile(id: CustomTileId, delta: Int) {
+        updateCustomTiles(CustomTileLayout.move(_config.value.customTiles, id, delta))
+    }
+
+    fun resetCustomTiles() {
+        updateCustomTiles(CustomTileLayout.defaults())
+    }
+
+    private fun updateCustomTiles(next: List<CustomTileEntry>) {
+        prefs.edit { putString(KEY_CUSTOM_TILES, CustomTileLayout.encode(next)) }
+        _config.value = _config.value.copy(customTiles = next)
     }
 
     fun selectAdapter(address: String, name: String?) {
@@ -117,5 +139,6 @@ class ObdSettings(context: Context) {
         const val KEY_NAME = "adapter_name"
         const val KEY_HERO_MODE = "drive_hero_mode"
         const val KEY_GITHUB_TOKEN = "github_release_token"
+        const val KEY_CUSTOM_TILES = "custom_dashboard_tiles"
     }
 }
