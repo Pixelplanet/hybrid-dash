@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PROFILE_PATH = ROOT / "core" / "src" / "main" / "resources" / "profiles" / "corolla_2022_20l.json"
 RAW_LOG_PATH = ROOT / "reference" / "captures" / "log-20261126-191131.raw.jsonl"
 SEED_CAPTURES = [
+    ROOT / "reference" / "captures" / "capture-diagnostic_extras-20261204-163140.json",
     ROOT / "reference" / "captures" / "capture-missing_pids-20261204-103634.json",
     ROOT / "reference" / "captures" / "capture-missing_pids-20261202-161215.json",
     ROOT / "reference" / "captures" / "probe-all-20261126-184241.json",

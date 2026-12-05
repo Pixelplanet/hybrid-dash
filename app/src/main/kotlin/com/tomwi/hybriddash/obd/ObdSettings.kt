@@ -29,6 +29,7 @@ data class ObdConfig(
     val deviceName: String? = null,
     val driveHeroMode: DriveHeroMode = DriveHeroMode.POWER_FLOW,
     val githubToken: String = "",
+    val continueTripOnReconnect: Boolean = false,
     val customTiles: List<CustomTileEntry> = CustomTileLayout.defaults(),
 )
 
@@ -82,6 +83,7 @@ class ObdSettings(context: Context) {
             deviceName = prefs.getString(KEY_NAME, null),
             driveHeroMode = heroMode,
             githubToken = prefs.getString(KEY_GITHUB_TOKEN, "").orEmpty(),
+            continueTripOnReconnect = prefs.getBoolean(KEY_CONTINUE_TRIP, false),
             customTiles = CustomTileLayout.decode(prefs.getString(KEY_CUSTOM_TILES, null)),
         )
     }
@@ -100,6 +102,11 @@ class ObdSettings(context: Context) {
         val clean = token.trim()
         prefs.edit { putString(KEY_GITHUB_TOKEN, clean) }
         _config.value = _config.value.copy(githubToken = clean)
+    }
+
+    fun setContinueTripOnReconnect(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_CONTINUE_TRIP, enabled) }
+        _config.value = _config.value.copy(continueTripOnReconnect = enabled)
     }
 
     fun toggleCustomTile(id: CustomTileId) {
@@ -139,6 +146,7 @@ class ObdSettings(context: Context) {
         const val KEY_NAME = "adapter_name"
         const val KEY_HERO_MODE = "drive_hero_mode"
         const val KEY_GITHUB_TOKEN = "github_release_token"
+        const val KEY_CONTINUE_TRIP = "continue_trip_on_reconnect"
         const val KEY_CUSTOM_TILES = "custom_dashboard_tiles"
     }
 }

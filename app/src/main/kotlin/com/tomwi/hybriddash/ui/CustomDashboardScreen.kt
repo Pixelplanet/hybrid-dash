@@ -182,6 +182,8 @@ fun CustomDashboardSection(
         when (entry.id) {
             CustomTileId.CHASSIS_DYNAMICS -> ChassisDynamicsTile(state)
             CustomTileId.ENGINE_IGNITION -> EngineIgnitionTile(state)
+            CustomTileId.ENGINE_SYSTEMS -> EngineSystemsTile(state)
+            CustomTileId.HVAC_CLIMATE -> HvacClimateTile(state)
             CustomTileId.HYBRID_DRIVETRAIN -> HybridDrivetrainTile(state)
             CustomTileId.HV_BATTERY -> HvBatteryCompactCard(state = state, onOpenDetails = onOpenBatteryDetails)
             CustomTileId.TPMS_TIRES -> TpmsCard(state.tpms)
@@ -263,6 +265,117 @@ private fun ChassisDynamicsTile(state: HybridTelemetryState) {
             negativeColor = CockpitColors.Teal,
             height = 7.dp,
         )
+        Spacer(Modifier.height(8.dp))
+        TileKeyValueRow(
+            label = "Wheel Speeds FL/FR/RL/RR",
+            value = "${tileDeg(d.wheelSpeedFlKmh)}/${tileDeg(d.wheelSpeedFrKmh)}/${tileDeg(d.wheelSpeedRlKmh)}/${tileDeg(d.wheelSpeedRrKmh)} km/h",
+            valueColor = CockpitColors.TextSecondary,
+        )
+    }
+}
+
+@Composable
+private fun EngineSystemsTile(state: HybridTelemetryState) {
+    val d = state.diagnostics
+    CockpitCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionHeader("D-4S Fuel, Cooling & VVT", modifier = Modifier.weight(1f), icon = SectionIconKind.ENGINE)
+            d.radFanDutyPct?.let { fan ->
+                StatusPill(
+                    text = if (fan > 1.0) "RAD FAN ${"%.0f%%".format(Locale.US, fan)}" else "RAD FAN OFF",
+                    color = if (fan > 1.0) CockpitColors.Cyan else CockpitColors.TextMuted,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TabularMetric(
+                label = "HP Fuel Rail",
+                value = d.hfpActualKpa?.let { "%.1f".format(Locale.US, it / 1000.0) } ?: "--",
+                unit = "MPa",
+                valueColor = CockpitColors.Cyan,
+                modifier = Modifier.weight(1f),
+            )
+            TabularMetric(
+                label = "Water Pump",
+                value = d.ewpActualRpm?.let { "%.0f".format(Locale.US, it) } ?: "--",
+                unit = "rpm",
+                modifier = Modifier.weight(1f),
+            )
+            TabularMetric(
+                label = "VVT In / Ex",
+                value = "${tileDeg(d.vvtIntakeDeg)}/${tileDeg(d.vvtExhaustDeg)}",
+                unit = "°",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TileKeyValueRow(
+                label = "HP Target / LP Port Rail",
+                value = "${d.hfpTargetKpa?.let { "%.1f MPa".format(Locale.US, it / 1000.0) } ?: "--"} / ${d.lfpKpa?.let { "%.0f kPa".format(Locale.US, it) } ?: "--"}",
+            )
+            TileKeyValueRow(
+                label = "Water Pump Target",
+                value = d.ewpTargetRpm?.let { "%.0f rpm".format(Locale.US, it) } ?: "--",
+            )
+            TileKeyValueRow(
+                label = "GPF ΔP / Cat B1S2",
+                value = "${d.gpfDiffPKpa?.let { "%.2f kPa".format(Locale.US, it) } ?: "--"} · ${tileDeg(d.catalystB1S2C)} °C",
+            )
+            TileKeyValueRow(
+                label = "Dist. Since 12 V Reset",
+                value = d.distSince12vResetKm?.let { "%.0f km".format(Locale.US, it) } ?: "--",
+                valueColor = CockpitColors.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HvacClimateTile(state: HybridTelemetryState) {
+    val d = state.diagnostics
+    val t = state.temps
+    CockpitCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionHeader("HVAC & Climate", modifier = Modifier.weight(1f), icon = SectionIconKind.CLIMATE)
+            d.hvacCompRpm?.let { comp ->
+                StatusPill(
+                    text = if (comp > 50.0) "A/C ${"%.0f rpm".format(Locale.US, comp)}" else "A/C OFF",
+                    color = if (comp > 50.0) CockpitColors.Cyan else CockpitColors.TextMuted,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TabularMetric(
+                label = "Cabin / Ambient",
+                value = "${t.cabinC?.let { "%.1f".format(Locale.US, it) } ?: "--"}/${t.ambientC?.let { "%.0f".format(Locale.US, it) } ?: "--"}",
+                unit = "°C",
+                modifier = Modifier.weight(1.25f),
+            )
+            TabularMetric(
+                label = "Blower",
+                value = d.hvacBlowerLevel?.let { "%.0f".format(Locale.US, it) } ?: "--",
+                unit = "lvl",
+                valueColor = if ((d.hvacBlowerLevel ?: 0.0) > 0.5) CockpitColors.Cyan else CockpitColors.TextMuted,
+                modifier = Modifier.weight(0.85f),
+            )
+            TabularMetric(
+                label = "Evap Fin",
+                value = d.hvacEvapC?.let { "%.1f".format(Locale.US, it) } ?: "--",
+                unit = "°C",
+                modifier = Modifier.weight(0.95f),
+            )
+        }
     }
 }
 

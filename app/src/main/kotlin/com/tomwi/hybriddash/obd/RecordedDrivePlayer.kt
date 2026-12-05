@@ -89,6 +89,7 @@ class RecordedDrivePlayer(private val context: Context) {
             val brakeState = runCatching { BrakeState.valueOf(s.brake) }.getOrDefault(BrakeState.NONE)
             val warmupStage = s.warmupStage?.let { name -> runCatching { WarmupStage.valueOf(name) }.getOrNull() }
             val spd = s.speedKmh ?: 0.0
+            val rpm = s.iceRpm ?: 0.0
             val iceKw = s.iceKw ?: 0.0
             val hvKw = s.hvKw ?: 0.0
             val flow = buildPowerFlow(iceKw, hvKw, spd, brakeState)
@@ -203,6 +204,24 @@ class RecordedDrivePlayer(private val context: Context) {
                         misfireCyl2 = 0,
                         misfireCyl3 = 0,
                         misfireCyl4 = 0,
+                        wheelSpeedFlKmh = spd,
+                        wheelSpeedFrKmh = spd,
+                        wheelSpeedRlKmh = spd,
+                        wheelSpeedRrKmh = spd,
+                        ewpTargetRpm = if (rpm > 50.0) 2200.0 else 1975.0,
+                        ewpActualRpm = if (rpm > 50.0) 2180.0 else 1975.0,
+                        radFanDutyPct = 0.0,
+                        hfpTargetKpa = if (rpm > 50.0) 14200.0 else 430.0,
+                        hfpActualKpa = if (rpm > 50.0) 14300.0 else 430.0,
+                        lfpKpa = 430.0,
+                        vvtIntakeDeg = if (rpm > 50.0) 10.5 else 9.9,
+                        vvtExhaustDeg = 26.3,
+                        gpfDiffPKpa = if (rpm > 50.0) 0.67 else 0.05,
+                        catalystB1S2C = s.catalystC?.times(0.58),
+                        distSince12vResetKm = 10690.0,
+                        hvacBlowerLevel = 4.0,
+                        hvacCompRpm = if ((s.acKw ?: 0.0) > 0.05) 1100.0 else 0.0,
+                        hvacEvapC = 15.1,
                     ),
                     temps = Temperatures(
                         coolantC = s.coolantC,

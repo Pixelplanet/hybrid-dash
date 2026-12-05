@@ -16,6 +16,16 @@ enum class CustomTileId(
         subtitle = "Knock learned correction, knock feedback, C1–C4 misfire counters",
         defaultEnabled = true,
     ),
+    ENGINE_SYSTEMS(
+        title = "D-4S Fuel, Cooling & VVT",
+        subtitle = "HP/LP fuel rail, water pump RPM, VVT angles, GPF diff-P & cat B1S2",
+        defaultEnabled = true,
+    ),
+    HVAC_CLIMATE(
+        title = "HVAC & Climate",
+        subtitle = "Cabin & ambient temps, blower level, A/C compressor RPM & evap fin",
+        defaultEnabled = true,
+    ),
     HYBRID_DRIVETRAIN(
         title = "Hybrid Drivetrain",
         subtitle = "ICE & MG2 RPM/torque, HV pack kW, VL→VH boost, pedal & brake",

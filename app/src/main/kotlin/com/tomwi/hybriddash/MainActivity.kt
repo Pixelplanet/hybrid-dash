@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                                     onOpenBatteryDetails = { activeTab = PhoneTab.HEALTH },
                                 )
                                 PhoneTab.HEALTH -> HealthTab(state)
-                                PhoneTab.TRIPS -> TripsTab(app, this@MainActivity)
+                                PhoneTab.TRIPS -> TripsTab(app, this@MainActivity, config)
                                 PhoneTab.CAPTURE -> CaptureTab(
                                     app = app,
                                     context = this@MainActivity,
@@ -946,11 +946,12 @@ private fun HealthTab(state: HybridTelemetryState) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TripsTab(app: HybridApp, context: Context) {
+private fun TripsTab(app: HybridApp, context: Context, config: ObdConfig) {
     val scope = rememberCoroutineScope()
     var trips by remember { mutableStateOf<List<TripSummary>>(emptyList()) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var inspectedTrip by remember { mutableStateOf<Pair<TripSummary, List<TripSample>>?>(null) }
+    val tripStatus by app.tripStatus.collectAsStateWithLifecycle()
 
     suspend fun reload() {
         trips = withContext(Dispatchers.IO) { app.tripDatabase.listTrips() }
@@ -1044,6 +1045,37 @@ private fun TripsTab(app: HybridApp, context: Context) {
             Spacer(Modifier.height(4.dp))
             Text(it, fontSize = 12.sp, color = CockpitColors.Cyan)
         }
+        Spacer(Modifier.height(6.dp))
+        CockpitCard(contentPadding = 10.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val (phaseLabel, phaseColor) = when (tripStatus.phase) {
+                    TripRecordingPhase.RECORDING -> "Recording #${tripStatus.tripId ?: "--"} (${tripStatus.sampleCount} pts)" to CockpitColors.Emerald
+                    TripRecordingPhase.PAUSED_CAR_OFF -> "Paused · Car Off (#${tripStatus.tripId ?: "--"})" to CockpitColors.Amber
+                    TripRecordingPhase.IDLE -> tripStatus.pendingContinueTripId?.let { "Next drive continues #$it" to CockpitColors.Cyan }
+                        ?: ("Standby · waiting for READY drive" to CockpitColors.TextMuted)
+                }
+                StatusPill(phaseLabel, phaseColor)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = config.continueTripOnReconnect,
+                        onClick = { app.settings.setContinueTripOnReconnect(!config.continueTripOnReconnect) },
+                        label = { Text("Auto-continue stops", fontSize = 11.sp) },
+                    )
+                    if (tripStatus.tripId != null || tripStatus.pendingContinueTripId != null) {
+                        TextButton(
+                            onClick = {
+                                app.requestStartNewTrip()
+                                statusMsg = "Next drive will start a new trip."
+                            },
+                        ) { Text("New Trip", fontSize = 11.sp) }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         if (trips.isEmpty()) {
             CockpitCard {
@@ -1114,6 +1146,17 @@ private fun TripsTab(app: HybridApp, context: Context) {
                                     }
                                 },
                             ) { Text("JSON") }
+                            if (trip.endedMs != null && trips.firstOrNull()?.id == trip.id) {
+                                val queued = tripStatus.pendingContinueTripId == trip.id
+                                OutlinedButton(
+                                    onClick = {
+                                        app.requestContinueTrip(trip.id)
+                                        statusMsg = "Trip #${trip.id} queued — will continue when you drive again."
+                                    },
+                                ) {
+                                    Text(if (queued) "Continue ✓" else "Continue")
+                                }
+                            }
                             TextButton(
                                 onClick = {
                                     scope.launch {

@@ -146,4 +146,45 @@ class EndToEndTest {
         assertEquals(true, last.dcdcActive)
         assertEquals(0, last.disabledCommands)
     }
+
+    @Test fun `session enters standby when all ECUs go silent and auto-recovers when car turns back on`() = runTest {
+        val delegate = MockElmAdapter(profile, clockMs = { testScheduler.currentTime })
+        var carAwake = true
+        val toggleTransport = object : ObdTransport {
+            override val description = "OBDLink LX"
+            override suspend fun connect() = delegate.connect()
+            override suspend fun close() = delegate.close()
+            override suspend fun exchange(command: String, timeoutMs: Long): String {
+                val clean = command.trim().uppercase()
+                if (!carAwake && !clean.startsWith("AT") && !clean.startsWith("ST")) {
+                    kotlinx.coroutines.delay(20)
+                    return "NO DATA\r\r>"
+                }
+                return delegate.exchange(command, timeoutMs)
+            }
+        }
+        val repository = TelemetryRepository()
+        val session = TelemetrySession(toggleTransport, profile, repository, clockMs = { testScheduler.currentTime })
+        val states = mutableListOf<HybridTelemetryState>()
+        val collector = backgroundScope.launch { repository.state.toList(states) }
+        val job = backgroundScope.launch { session.run() }
+
+        advanceTimeBy(3_000)
+        assertTrue(states.any { it.link == LinkState.LIVE })
+
+        carAwake = false
+        val beforeStandbyCount = states.size
+        advanceTimeBy(12_000)
+        val standbyStates = states.drop(beforeStandbyCount)
+        assertTrue(standbyStates.any { it.link == LinkState.CONNECTING && it.source.contains("standby", ignoreCase = true) })
+
+        carAwake = true
+        val beforeWakeCount = states.size
+        advanceTimeBy(6_000)
+        val wokenStates = states.drop(beforeWakeCount)
+        assertTrue(wokenStates.any { it.link == LinkState.LIVE })
+
+        job.cancel()
+        collector.cancel()
+    }
 }

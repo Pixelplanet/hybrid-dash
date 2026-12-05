@@ -36,12 +36,32 @@ class TelemetrySession(
                 val scheduler = PollingScheduler(client, profile, clockMs)
                 backoffMs = 1000L
                 var lastSpeedKmh: Double? = null
+                var lastObdDataMs = clockMs()
                 while (true) {
                     val values = scheduler.runCycle()
                     values[SignalRole.SPEED_KMH]?.let { lastSpeedKmh = it }
                     val now = clockMs()
-                    val gps = gpsProvider(lastSpeedKmh, now)
-                    repository.publish(assembler.update(values, now, scheduler.stats, gps))
+                    if (values.isNotEmpty()) {
+                        lastObdDataMs = now
+                        val gps = gpsProvider(lastSpeedKmh, now)
+                        repository.publish(assembler.update(values, now, scheduler.stats, gps))
+                    } else if (!scheduler.hasActiveCommands || (now - lastObdDataMs) >= ECU_STANDBY_MS) {
+                        repository.publish(
+                            HybridTelemetryState(
+                                link = LinkState.CONNECTING,
+                                source = "${transport.description} · Car off / standby",
+                                timestampMs = now,
+                            ),
+                        )
+                        delay(STANDBY_POLL_DELAY_MS)
+                        if (!scheduler.hasActiveCommands) {
+                            scheduler.resetDisabled()
+                        }
+                    } else {
+                        val gps = gpsProvider(lastSpeedKmh, now)
+                        repository.publish(assembler.update(values, now, scheduler.stats, gps))
+                        delay(scheduler.msUntilNextPoll().coerceIn(50L, 1_000L))
+                    }
                     yield()
                 }
             } catch (e: CancellationException) {
@@ -54,5 +74,10 @@ class TelemetrySession(
             delay(backoffMs)
             backoffMs = (backoffMs * 2).coerceAtMost(30_000)
         }
+    }
+
+    private companion object {
+        const val ECU_STANDBY_MS = 5_000L
+        const val STANDBY_POLL_DELAY_MS = 1_500L
     }
 }

@@ -103,7 +103,14 @@ class ObdForegroundService : Service() {
                     val tracker = if (hasLoc) GpsTracker(this).also { gpsTracker = it; it.start() } else null
                     val gpsProvider: (Double?, Long) -> GpsFix? = { _, _ -> tracker?.latest() }
                     recorderJob = serviceScope.launch {
-                        TripRecorder(app.tripDatabase, applicationContext).observe(app.repository.state)
+                        TripRecorder(
+                            db = app.tripDatabase,
+                            context = applicationContext,
+                            continueAlways = { app.settings.config.value.continueTripOnReconnect },
+                            initialPendingContinueTripId = { app.tripStatus.value.pendingContinueTripId },
+                            onStatusChanged = { status -> app.tripStatus.value = status },
+                            commands = app.tripCommands,
+                        ).observe(app.repository.state)
                     }
                     sessionJob = serviceScope.launch {
                         TelemetrySession(transport, profile, app.repository, gpsProvider = gpsProvider).run()

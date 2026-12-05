@@ -389,6 +389,46 @@ class TripDatabase(context: Context) : SQLiteOpenHelper(context.applicationConte
         return out
     }
 
+    fun getTripSummary(tripId: Long): TripSummary? {
+        readableDatabase.rawQuery(
+            """
+            SELECT id, started_ms, ended_ms, source, distance_km, fuel_l, avg_l100,
+                   max_speed_kmh, max_ice_kw, brake_events, avg_regen_share,
+                   regen_brake_wh, engine_charge_wh, avg_ice_eff_pct, avg_hybrid_eff_pct,
+                   odometer_start_km, odometer_end_km
+            FROM trips
+            WHERE id = ?
+            """.trimIndent(),
+            arrayOf(tripId.toString()),
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            return TripSummary(
+                id = c.getLong(0),
+                startedMs = c.getLong(1),
+                endedMs = if (c.isNull(2)) null else c.getLong(2),
+                source = c.getString(3),
+                distanceKm = c.getDouble(4),
+                fuelL = c.getDouble(5),
+                avgL100 = c.optDouble(6),
+                maxSpeedKmh = c.getDouble(7),
+                maxIceKw = c.getDouble(8),
+                brakeEvents = c.getInt(9),
+                avgRegenShare = c.optDouble(10),
+                regenBrakeWh = c.getDouble(11),
+                engineChargeWh = c.getDouble(12),
+                avgIceEffPct = c.optDouble(13),
+                avgHybridEffPct = c.optDouble(14),
+                odometerStartKm = c.optDouble(15),
+                odometerEndKm = c.optDouble(16),
+            )
+        }
+    }
+
+    fun reopenTrip(tripId: Long) {
+        val values = ContentValues().apply { putNull("ended_ms") }
+        writableDatabase.update("trips", values, "id = ?", arrayOf(tripId.toString()))
+    }
+
     fun getSamples(tripId: Long): List<TripSample> {
         val out = mutableListOf<TripSample>()
         readableDatabase.rawQuery(

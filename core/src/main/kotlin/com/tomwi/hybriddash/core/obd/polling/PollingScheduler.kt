@@ -33,6 +33,29 @@ class PollingScheduler(
 
     val stats: PollStats get() = PollStats(requests, failures, requestsPerSecond, disabled.toSet())
 
+    val hasActiveCommands: Boolean get() = disabled.size < entries.size
+
+    fun msUntilNextPoll(): Long {
+        val now = clockMs()
+        var minWait = Long.MAX_VALUE
+        for (entry in entries) {
+            if (entry.command.key in disabled) continue
+            val last = entry.lastPolledMs ?: return 0L
+            val remaining = (last + intervalsMs.getValue(entry.command.tier)) - now
+            if (remaining <= 0L) return 0L
+            if (remaining < minWait) minWait = remaining
+        }
+        return if (minWait == Long.MAX_VALUE) 0L else minWait
+    }
+
+    fun resetDisabled() {
+        disabled.clear()
+        for (entry in entries) {
+            entry.failures = 0
+            entry.lastPolledMs = null
+        }
+    }
+
     /** Runs every command that is due and returns the decoded role values. */
     suspend fun runCycle(): Map<SignalRole, Double> {
         val now = clockMs()

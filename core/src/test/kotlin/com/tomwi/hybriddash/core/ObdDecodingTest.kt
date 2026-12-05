@@ -141,6 +141,24 @@ class ObdDecodingTest {
         val steerRaw = "7B8100961470000807F\r7B821F6000000000000"
         assertEquals(0.0, decode("7B0.2147", steerRaw, SignalRole.YAW_RATE_DPS)!!, 0.01)
         assertEquals(-1.0, decode("7B0.2147", steerRaw, SignalRole.STEER_ANGLE_DEG)!!, 0.05)
+
+        // Newly verified Dec 4 diagnostic_extras capture (wheel speeds, EWP, fuel rail, VVT, GPF, B1S2, HVAC)
+        assertEquals(0.0, decode("7B0.2103", "7B806610300000000", SignalRole.WHEEL_SPEED_FL_KMH)!!, 0.01)
+        assertEquals(1975.0, decode("700.221043", "708056210434F4F", SignalRole.EWP_TARGET_RPM)!!, 1.0)
+        assertEquals(1975.0, decode("700.221043", "708056210434F4F", SignalRole.EWP_ACTUAL_RPM)!!, 1.0)
+        assertEquals(0.0, decode("700.221046", "7080462104600", SignalRole.RAD_FAN_DUTY_PCT)!!, 0.1)
+        val railRaw = "708100E621F6D1B058C\r708210599000028002B\r7082200000000000000"
+        assertEquals(14200.0, decode("700.221F6D", railRaw, SignalRole.HFP_TARGET_KPA)!!, 1.0)
+        assertEquals(14330.0, decode("700.221F6D", railRaw, SignalRole.HFP_ACTUAL_KPA)!!, 1.0)
+        assertEquals(430.0, decode("700.221F6D", railRaw, SignalRole.LFP_KPA)!!, 1.0)
+        assertEquals(9.85, decode("700.221087", "7080562108703F1", SignalRole.VVT_INTAKE_DEG)!!, 0.02)
+        assertEquals(26.32, decode("700.221088", "708056210880A88", SignalRole.VVT_EXHAUST_DEG)!!, 0.02)
+        val gpfRaw = "708100A621F7A010043\r7082100000000000000"
+        assertEquals(0.67, decode("700.221F7A", gpfRaw, SignalRole.GPF_DIFF_P_KPA)!!, 0.01)
+        assertEquals(228.9, decode("700.221F3E", "70805621F3E0A81", SignalRole.CATALYST_B1S2_C)!!, 0.1)
+        assertEquals(10690.0, decode("700.22106C", "7080562106C29C2", SignalRole.DIST_SINCE_12V_RESET_KM)!!, 1.0)
+        assertEquals(4.0, decode("7C4.213C", "7CC03613C04", SignalRole.HVAC_BLOWER_LEVEL)!!, 0.1)
+        assertEquals(15.1, decode("7C4.214B", "7CC03614B80", SignalRole.HVAC_EVAP_C)!!, 0.1)
     }
 
     @Test fun `client hardens protocol fallback, 7DF filter clearing, and explicit flow control`() = runTest {
