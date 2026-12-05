@@ -47,8 +47,9 @@ class ElmClient(private val transport: ObdTransport, private val timeoutMs: Long
         val stn = at("STI").takeIf { it.startsWith("STN") }
         val volts = at("ATRV").ifBlank { null }
         if (stn != null) {
-            val fast = at("ATST0A")
-            check(fast == "OK") { "ATST0A failed: '$fast'" }
+            at("ATAT2")
+            val fast = at("ATST08")
+            check(fast == "OK") { "ATST08 failed: '$fast'" }
         }
         return AdapterInfo(elm, stn, volts).also { adapter = it }
     }

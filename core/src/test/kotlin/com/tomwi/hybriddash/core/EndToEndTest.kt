@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -186,5 +187,37 @@ class EndToEndTest {
 
         job.cancel()
         collector.cancel()
+    }
+
+    @Test fun `polling scheduler paces slow and background polls instead of bursting all commands in one cycle`() = runTest {
+        val delegate = MockElmAdapter(profile, clockMs = { testScheduler.currentTime })
+        val sentCommands = mutableListOf<String>()
+        val spy = object : ObdTransport by delegate {
+            override suspend fun exchange(command: String, timeoutMs: Long): String {
+                val clean = command.trim().uppercase()
+                if (!clean.startsWith("AT") && !clean.startsWith("ST")) {
+                    sentCommands += clean
+                }
+                return delegate.exchange(command, timeoutMs)
+            }
+        }
+        val client = ElmClient(spy)
+        client.initialize()
+        val scheduler = com.tomwi.hybriddash.core.obd.polling.PollingScheduler(client, profile, { testScheduler.currentTime })
+        var fastCallbackFired = false
+        var fastCallbackSize = 0
+        val out = scheduler.runCycle(
+            onFastComplete = { fastMap ->
+                fastCallbackFired = true
+                fastCallbackSize = fastMap.size
+                // No background TPMS pressure should have run yet before FAST callback
+                assertFalse(fastMap.containsKey(SignalRole.TPMS_PRESSURE_1_BAR))
+            },
+        )
+        assertTrue(fastCallbackFired)
+        assertTrue(fastCallbackSize > 0)
+        // Must execute all FAST commands + at most 2 MEDIUM + at most 2 SLOW (well under 63!)
+        assertTrue("Expected <= 12 OBD queries in first paced cycle, got ${sentCommands.size}", sentCommands.size <= 12)
+        assertTrue(out.containsKey(SignalRole.ICE_RPM))
     }
 }

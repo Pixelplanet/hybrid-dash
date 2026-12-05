@@ -27,6 +27,7 @@ import com.tomwi.hybriddash.core.obd.signals.SignalRole.*
 class TelemetryAssembler(
     private val source: String,
     private val staleAfterMs: Long = 15_000,
+    private val slowStaleAfterMs: Long = 120_000,
     private val warmup: WarmupStageDetector = WarmupStageDetector(),
     private val brakes: BrakeCoachAnalyzer = BrakeCoachAnalyzer(),
     private val fuelFilter: FuelLevelFilter = FuelLevelFilter(),
@@ -56,7 +57,10 @@ class TelemetryAssembler(
         gps: GpsFix? = null,
     ): HybridTelemetryState {
         for ((role, value) in values) latest[role] = Sample(value, nowMs)
-        fun get(role: SignalRole): Double? = latest[role]?.takeIf { nowMs - it.atMs <= staleAfterMs }?.value
+        fun get(role: SignalRole): Double? {
+            val ttl = if (role in FAST_MEDIUM_ROLES) staleAfterMs else slowStaleAfterMs
+            return latest[role]?.takeIf { nowMs - it.atMs <= ttl }?.value
+        }
 
         val speed = get(SPEED_KMH)
         val rpm = get(ICE_RPM)
@@ -445,6 +449,17 @@ class TelemetryAssembler(
             iceToHvKw = iceToHv,
             hvToWheelsKw = hvToWheels,
             wheelsToHvKw = wheelsToHv,
+        )
+    }
+
+    private companion object {
+        val FAST_MEDIUM_ROLES = setOf(
+            SPEED_KMH, ICE_RPM, ICE_TORQUE_PCT, ICE_TORQUE_NM, FUEL_RATE_GS,
+            HV_VOLTAGE, HV_CURRENT, HV_SOC, ACCEL_PEDAL, MG2_RPM, MG2_TORQUE_NM,
+            BRAKE_PRESSURE_V, BRAKE_SLA_MA, BRAKE_SLR_MA, REGEN_TORQUE_NM, REGEN_COOPERATION, STOP_LIGHT,
+            LATERAL_G, LONGITUDINAL_G, YAW_RATE_DPS, STEER_ANGLE_DEG,
+            WHEEL_SPEED_FL_KMH, WHEEL_SPEED_FR_KMH, WHEEL_SPEED_RL_KMH, WHEEL_SPEED_RR_KMH,
+            AUX_V, AUX_CURRENT_A, READY_STATE, AC_KW, SHIFT_GEAR, HV_WIN_KW, HV_WOUT_KW,
         )
     }
 }

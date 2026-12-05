@@ -38,13 +38,28 @@ class TelemetrySession(
                 var lastSpeedKmh: Double? = null
                 var lastObdDataMs = clockMs()
                 while (true) {
-                    val values = scheduler.runCycle()
+                    var fastPublishedKeys: Set<SignalRole> = emptySet()
+                    val values = scheduler.runCycle(
+                        onFastComplete = { fastValues ->
+                            if (fastValues.isNotEmpty()) {
+                                fastValues[SignalRole.SPEED_KMH]?.let { lastSpeedKmh = it }
+                                val fastNow = clockMs()
+                                lastObdDataMs = fastNow
+                                val gps = gpsProvider(lastSpeedKmh, fastNow)
+                                repository.publish(assembler.update(fastValues, fastNow, scheduler.stats, gps))
+                                fastPublishedKeys = fastValues.keys.toSet()
+                            }
+                        },
+                    )
                     values[SignalRole.SPEED_KMH]?.let { lastSpeedKmh = it }
                     val now = clockMs()
                     if (values.isNotEmpty()) {
                         lastObdDataMs = now
-                        val gps = gpsProvider(lastSpeedKmh, now)
-                        repository.publish(assembler.update(values, now, scheduler.stats, gps))
+                        val remaining = if (fastPublishedKeys.isEmpty()) values else values.filterKeys { it !in fastPublishedKeys }
+                        if (remaining.isNotEmpty() || fastPublishedKeys.isEmpty()) {
+                            val gps = gpsProvider(lastSpeedKmh, now)
+                            repository.publish(assembler.update(remaining, now, scheduler.stats, gps))
+                        }
                     } else if (!scheduler.hasActiveCommands || (now - lastObdDataMs) >= ECU_STANDBY_MS) {
                         repository.publish(
                             HybridTelemetryState(

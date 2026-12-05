@@ -133,7 +133,7 @@ fun StatusPill(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val animColor by animateColorAsState(color, animationSpec = tween(250), label = "pillCol")
+    val animColor by animateColorAsState(color, animationSpec = tween(140), label = "pillCol")
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
@@ -307,8 +307,8 @@ fun LinearMeterBar(
     reserveMarkerFraction: Float? = null,
     height: Dp = 7.dp,
 ) {
-    val animFrac by animateFloatAsState(fraction.coerceIn(0f, 1f), animationSpec = tween(260), label = "meterFrac")
-    val animColor by animateColorAsState(color, animationSpec = tween(260), label = "meterCol")
+    val animFrac by animateFloatAsState(fraction.coerceIn(0f, 1f), animationSpec = tween(120), label = "meterFrac")
+    val animColor by animateColorAsState(color, animationSpec = tween(120), label = "meterCol")
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -344,7 +344,7 @@ fun BidirectionalMeterBar(
     modifier: Modifier = Modifier,
     height: Dp = 7.dp,
 ) {
-    val animFrac by animateFloatAsState(signedFraction.coerceIn(-1f, 1f), animationSpec = tween(260), label = "biFrac")
+    val animFrac by animateFloatAsState(signedFraction.coerceIn(-1f, 1f), animationSpec = tween(120), label = "biFrac")
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -528,7 +528,7 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
             PowerMode.ICE_CRUISE -> CockpitColors.Teal
             PowerMode.IDLE -> CockpitColors.TextMuted
         },
-        animationSpec = tween(280),
+        animationSpec = tween(120),
         label = "modeCol",
     )
     val iceColor by animateColorAsState(
@@ -539,12 +539,12 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
             BsfcBand.POOR -> CockpitColors.Red
             null -> CockpitColors.TextMuted
         },
-        animationSpec = tween(280),
+        animationSpec = tween(120),
         label = "iceCol",
     )
     val hvColor by animateColorAsState(
         if ((state.hvKw ?: 0.0) < -0.2) CockpitColors.Emerald else CockpitColors.Cyan,
-        animationSpec = tween(280),
+        animationSpec = tween(120),
         label = "hvCol",
     )
     val socVal = state.socPct
@@ -561,11 +561,11 @@ fun PowerFlowHeroCard(state: HybridTelemetryState) {
         else -> CockpitColors.Red
     }
 
-    val socAnim by animateFloatAsState(((socVal ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f), animationSpec = tween(320), label = "socFill")
-    val iceWheelsAlpha by animateFloatAsState(if (flow.iceToWheelsKw >= 0.3) 1f else 0f, animationSpec = tween(280), label = "iwA")
-    val iceHvAlpha by animateFloatAsState(if (flow.iceToHvKw >= 0.3) 1f else 0f, animationSpec = tween(280), label = "ihA")
-    val hvWheelsAlpha by animateFloatAsState(if (flow.hvToWheelsKw >= 0.3) 1f else 0f, animationSpec = tween(280), label = "hwA")
-    val wheelsHvAlpha by animateFloatAsState(if (flow.wheelsToHvKw >= 0.3) 1f else 0f, animationSpec = tween(280), label = "whA")
+    val socAnim by animateFloatAsState(((socVal ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f), animationSpec = tween(140), label = "socFill")
+    val iceWheelsAlpha by animateFloatAsState(if (flow.iceToWheelsKw >= 0.3) 1f else 0f, animationSpec = tween(120), label = "iwA")
+    val iceHvAlpha by animateFloatAsState(if (flow.iceToHvKw >= 0.3) 1f else 0f, animationSpec = tween(120), label = "ihA")
+    val hvWheelsAlpha by animateFloatAsState(if (flow.hvToWheelsKw >= 0.3) 1f else 0f, animationSpec = tween(120), label = "hwA")
+    val wheelsHvAlpha by animateFloatAsState(if (flow.wheelsToHvKw >= 0.3) 1f else 0f, animationSpec = tween(120), label = "whA")
 
     // Smooth 60 fps motion for spinning crank, wheel spokes, and streaming energy pulses
     val curRpm by rememberUpdatedState(state.iceRpm ?: 0.0)

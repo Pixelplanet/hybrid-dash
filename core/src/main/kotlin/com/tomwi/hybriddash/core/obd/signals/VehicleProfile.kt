@@ -44,6 +44,7 @@ enum class PollTier {
     @SerialName("fast") FAST,
     @SerialName("medium") MEDIUM,
     @SerialName("slow") SLOW,
+    @SerialName("background") BACKGROUND,
     @SerialName("ondemand") ON_DEMAND,
 }
 
