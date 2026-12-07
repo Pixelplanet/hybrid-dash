@@ -26,7 +26,7 @@ class PollingScheduler(
     private val intervalsMs: Map<PollTier, Long> = mapOf(
         PollTier.FAST to 0L,
         PollTier.MEDIUM to 1_500L,
-        PollTier.SLOW to 8_000L,
+        PollTier.SLOW to 12_000L,
         PollTier.BACKGROUND to 30_000L,
     ),
     private val maxConsecutiveFailures: Int = 3,
@@ -44,10 +44,13 @@ class PollingScheduler(
     private var windowRequests = 0
     private var requestsPerSecond = 0.0
     private var lastHdr: String? = null
+    private var preferBackgroundNext = false
 
     val stats: PollStats get() = PollStats(requests, failures, requestsPerSecond, disabled.toSet())
 
     val hasActiveCommands: Boolean get() = disabled.size < entries.size
+
+    val hasActiveFastCommands: Boolean get() = entries.any { it.command.tier == PollTier.FAST && it.command.key !in disabled }
 
     fun msUntilNextPoll(): Long {
         val now = clockMs()
@@ -64,6 +67,7 @@ class PollingScheduler(
 
     fun resetDisabled() {
         disabled.clear()
+        preferBackgroundNext = false
         for (entry in entries) {
             entry.failures = 0
             entry.lastPolledMs = null
@@ -133,13 +137,22 @@ class PollingScheduler(
             .take(maxMediumPerCycle)
         val slowDue = dueForTier(PollTier.SLOW, tailNow)
             .sortedBy { it.lastPolledMs ?: Long.MIN_VALUE }
-            .take(maxSlowPerCycle)
-        val lowTierDue = if (slowDue.isNotEmpty()) {
-            slowDue
+        val bgDue = dueForTier(PollTier.BACKGROUND, tailNow)
+            .sortedBy { it.lastPolledMs ?: Long.MIN_VALUE }
+        val lowTierDue = if (bgDue.isNotEmpty() && (slowDue.isEmpty() || preferBackgroundNext || bgDue.first().lastPolledMs == null)) {
+            val chosenBg = bgDue.take(maxBackgroundPerCycle)
+            preferBackgroundNext = false
+            if (chosenBg.none { it.command.eax != null } && slowDue.isNotEmpty()) {
+                chosenBg + slowDue.take(1)
+            } else {
+                chosenBg
+            }
         } else {
-            dueForTier(PollTier.BACKGROUND, tailNow)
-                .sortedBy { it.lastPolledMs ?: Long.MIN_VALUE }
-                .take(maxBackgroundPerCycle)
+            val chosenSlow = slowDue.take(maxSlowPerCycle)
+            if (bgDue.isNotEmpty()) {
+                preferBackgroundNext = true
+            }
+            chosenSlow
         }
 
         val tailStartHdr = lastHdr

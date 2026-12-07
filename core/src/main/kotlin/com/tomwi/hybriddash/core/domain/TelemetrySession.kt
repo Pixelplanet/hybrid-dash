@@ -25,8 +25,16 @@ class TelemetrySession(
 ) {
     /** Runs until the calling coroutine is cancelled. */
     suspend fun run() {
-        val assembler = TelemetryAssembler(transport.description)
+        var assembler = TelemetryAssembler(transport.description)
         var backoffMs = 1000L
+        var standbyStartedAtMs: Long? = null
+        fun maybeResetAfterStandby(nowMs: Long) {
+            val started = standbyStartedAtMs ?: return
+            standbyStartedAtMs = null
+            if (nowMs - started >= ASSEMBLER_RESET_STANDBY_MS) {
+                assembler = TelemetryAssembler(transport.description)
+            }
+        }
         while (true) {
             try {
                 repository.publish(HybridTelemetryState(link = LinkState.CONNECTING, source = transport.description))
@@ -45,6 +53,7 @@ class TelemetrySession(
                                 fastValues[SignalRole.SPEED_KMH]?.let { lastSpeedKmh = it }
                                 val fastNow = clockMs()
                                 lastObdDataMs = fastNow
+                                maybeResetAfterStandby(fastNow)
                                 val gps = gpsProvider(lastSpeedKmh, fastNow)
                                 repository.publish(assembler.update(fastValues, fastNow, scheduler.stats, gps))
                                 fastPublishedKeys = fastValues.keys.toSet()
@@ -53,14 +62,13 @@ class TelemetrySession(
                     )
                     values[SignalRole.SPEED_KMH]?.let { lastSpeedKmh = it }
                     val now = clockMs()
-                    if (values.isNotEmpty()) {
-                        lastObdDataMs = now
-                        val remaining = if (fastPublishedKeys.isEmpty()) values else values.filterKeys { it !in fastPublishedKeys }
-                        if (remaining.isNotEmpty() || fastPublishedKeys.isEmpty()) {
-                            val gps = gpsProvider(lastSpeedKmh, now)
-                            repository.publish(assembler.update(remaining, now, scheduler.stats, gps))
+                    if (!scheduler.hasActiveCommands ||
+                        !scheduler.hasActiveFastCommands ||
+                        (values.isEmpty() && (now - lastObdDataMs) >= ECU_STANDBY_MS)
+                    ) {
+                        if (standbyStartedAtMs == null) {
+                            standbyStartedAtMs = now
                         }
-                    } else if (!scheduler.hasActiveCommands || (now - lastObdDataMs) >= ECU_STANDBY_MS) {
                         repository.publish(
                             HybridTelemetryState(
                                 link = LinkState.CONNECTING,
@@ -69,8 +77,14 @@ class TelemetrySession(
                             ),
                         )
                         delay(STANDBY_POLL_DELAY_MS)
-                        if (!scheduler.hasActiveCommands) {
-                            scheduler.resetDisabled()
+                        scheduler.resetDisabled()
+                    } else if (values.isNotEmpty()) {
+                        lastObdDataMs = now
+                        maybeResetAfterStandby(now)
+                        val remaining = if (fastPublishedKeys.isEmpty()) values else values.filterKeys { it !in fastPublishedKeys }
+                        if (remaining.isNotEmpty() || fastPublishedKeys.isEmpty()) {
+                            val gps = gpsProvider(lastSpeedKmh, now)
+                            repository.publish(assembler.update(remaining, now, scheduler.stats, gps))
                         }
                     } else {
                         val gps = gpsProvider(lastSpeedKmh, now)
@@ -94,5 +108,6 @@ class TelemetrySession(
     private companion object {
         const val ECU_STANDBY_MS = 5_000L
         const val STANDBY_POLL_DELAY_MS = 1_500L
+        const val ASSEMBLER_RESET_STANDBY_MS = 30_000L
     }
 }

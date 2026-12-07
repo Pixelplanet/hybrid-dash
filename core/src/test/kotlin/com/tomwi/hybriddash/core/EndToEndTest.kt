@@ -220,4 +220,67 @@ class EndToEndTest {
         assertTrue("Expected <= 12 OBD queries in first paced cycle, got ${sentCommands.size}", sentCommands.size <= 12)
         assertTrue(out.containsKey(SignalRole.ICE_RPM))
     }
+
+    @Test fun `background tier is never starved by slow polls at realistic 1_2s cycle times`() = runTest {
+        var simNow = 0L
+        val delegate = MockElmAdapter(profile, clockMs = { simNow }, latencyMs = 5)
+        val client = ElmClient(delegate)
+        client.initialize()
+        val scheduler = com.tomwi.hybriddash.core.obd.polling.PollingScheduler(client, profile, { simNow })
+        val seenRoles = mutableSetOf<SignalRole>()
+        repeat(35) {
+            seenRoles += scheduler.runCycle().keys
+            simNow += 1_200L
+        }
+        assertTrue("Expected ICE_TORQUE_REF_NM (0163)", SignalRole.ICE_TORQUE_REF_NM in seenRoles)
+        assertTrue("Expected ODOMETER_KM (background)", SignalRole.ODOMETER_KM in seenRoles)
+        assertTrue("Expected TPMS_PRESSURE_1_BAR (background)", SignalRole.TPMS_PRESSURE_1_BAR in seenRoles)
+    }
+
+    @Test fun `session recovers FAST commands after partial car-off silence and resets trip counters after long standby`() = runTest {
+        val delegate = MockElmAdapter(profile, clockMs = { testScheduler.currentTime })
+        var carAwake = true
+        val toggleTransport = object : ObdTransport {
+            override val description = "OBDLink LX"
+            override suspend fun connect() = delegate.connect()
+            override suspend fun close() = delegate.close()
+            override suspend fun exchange(command: String, timeoutMs: Long): String {
+                val clean = command.trim().uppercase()
+                if (!carAwake && !clean.startsWith("AT") && !clean.startsWith("ST")) {
+                    kotlinx.coroutines.delay(20)
+                    return "NO DATA\r\r>"
+                }
+                return delegate.exchange(command, timeoutMs)
+            }
+        }
+        val repository = TelemetryRepository()
+        val session = TelemetrySession(toggleTransport, profile, repository, clockMs = { testScheduler.currentTime })
+        val states = mutableListOf<HybridTelemetryState>()
+        val collector = backgroundScope.launch { repository.state.toList(states) }
+        val job = backgroundScope.launch { session.run() }
+
+        // Drive 30s so distance, fuel, and ICE kW accumulate cleanly
+        advanceTimeBy(30_000)
+        val preStandbyLive = states.last { it.link == LinkState.LIVE }
+        assertTrue("Expected tripKm > 0.05 before standby, got ${preStandbyLive.tripKm}", preStandbyLive.tripKm > 0.05)
+
+        // Car turns off (> 35s standby triggers FAST disable -> standby -> reset -> 30s assembler reset threshold)
+        carAwake = false
+        advanceTimeBy(36_000)
+        assertEquals(LinkState.CONNECTING, repository.state.value.link)
+
+        // Car restarts: FAST commands (SPEED, ICE_RPM, ICE_KW) must recover AND tripKm must reset near 0
+        carAwake = true
+        val idxBeforeWake = states.size
+        advanceTimeBy(8_000)
+        val wakeLive = states.drop(idxBeforeWake).filter { it.link == LinkState.LIVE }
+        assertTrue("Expected LIVE frames after wake", wakeLive.isNotEmpty())
+        val firstWake = wakeLive.first()
+        assertTrue("Expected SPEED_KMH to recover", wakeLive.any { it.speedKmh != null })
+        assertTrue("Expected ICE_RPM to recover", wakeLive.any { it.iceRpm != null })
+        assertTrue("Expected tripKm reset near 0 on new drive, got ${firstWake.tripKm}", firstWake.tripKm < 0.05)
+
+        job.cancel()
+        collector.cancel()
+    }
 }

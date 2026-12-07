@@ -50,7 +50,7 @@ SPEC = [
     (SAE, "7E0", "01", "05", "7DF", "7E8", "slow", "verified_2022", True, {"ECT": "COOLANT_C"}, None),
     (SAE, "7E0", "01", "3C", "7DF", "7E8", "slow", "verified_2022", True, {"CATEMP11": "CATALYST_C"}, None),
     (SAE, "7E0", "01", "46", "7DF", "7E8", "slow", "verified_2022", True, {"AAT": "AMBIENT_C"}, None),
-    (SAE, "7E0", "01", "63", "7DF", "7E8", "background", "verified_2022", True, {"TQ_REF": "ICE_TORQUE_REF_NM"}, None),
+    (SAE, "7E0", "01", "63", "7DF", "7E8", "slow", "verified_2022", True, {"TQ_REF": "ICE_TORQUE_REF_NM"}, None),
 
     # --- Enhanced: Toyota UDS / Mode 21, all verified on owner's MY2022 car ---
     (COROLLA, "7D2", "22", "10A1", None, None, "medium", "verified_2022", True,
