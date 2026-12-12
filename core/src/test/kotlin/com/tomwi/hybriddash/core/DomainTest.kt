@@ -329,4 +329,83 @@ class DomainTest {
         assertFalse(regenState.hvBattery.dischargeLimited)
         assertTrue(regenState.hvBattery.chargeLimited)
     }
+
+    @Test fun `assembler blocks wheel power flow while parked or stationary`() {
+        val assembler = TelemetryAssembler("test")
+        val stats = PollStats()
+
+        // 1) Cold-start warm-up in Park with ICE charging battery (~5.5 kW ICE, ~3.1 kW to HV)
+        val parkCharge = assembler.update(
+            mapOf(
+                SHIFT_GEAR to 0.0, // P
+                SPEED_KMH to 0.0,
+                ICE_RPM to 1350.0,
+                ICE_TORQUE_NM to 39.0, // ~5.51 kW
+                HV_VOLTAGE to 260.0,
+                HV_CURRENT to -11.9, // ~ -3.094 kW
+            ),
+            nowMs = 1_000L,
+            stats = stats,
+        )
+        assertEquals(PowerMode.ICE_CHARGE, parkCharge.powerFlow.mode)
+        assertEquals(0.0, parkCharge.powerFlow.iceToWheelsKw, 0.001)
+        assertEquals(0.0, parkCharge.powerFlow.hvToWheelsKw, 0.001)
+        assertEquals(0.0, parkCharge.powerFlow.wheelsToHvKw, 0.001)
+        assertEquals(0.0, parkCharge.powerFlow.totalWheelKw, 0.001)
+        assertEquals(3.094, parkCharge.powerFlow.iceToHvKw, 0.01)
+
+        // 2) Warm-up in Park with positive HV draw and pedal pressed -> still zero wheel flow
+        val parkDraw = assembler.update(
+            mapOf(
+                SHIFT_GEAR to 0.0, // P
+                SPEED_KMH to 0.0,
+                ACCEL_PEDAL to 20.0,
+                ICE_RPM to 1200.0,
+                ICE_TORQUE_NM to 32.0,
+                HV_VOLTAGE to 260.0,
+                HV_CURRENT to 3.0, // +0.78 kW
+            ),
+            nowMs = 2_000L,
+            stats = stats,
+        )
+        assertEquals(PowerMode.IDLE, parkDraw.powerFlow.mode)
+        assertEquals(0.0, parkDraw.powerFlow.iceToWheelsKw, 0.001)
+        assertEquals(0.0, parkDraw.powerFlow.hvToWheelsKw, 0.001)
+        assertEquals(0.0, parkDraw.powerFlow.totalWheelKw, 0.001)
+
+        // 3) Stationary with shiftGear absent (null) and zero pedal -> zero wheel flow
+        val stationaryUnknownGear = TelemetryAssembler("test").update(
+            mapOf(
+                SPEED_KMH to 0.0,
+                ACCEL_PEDAL to 0.0,
+                ICE_RPM to 1350.0,
+                ICE_TORQUE_NM to 39.0,
+                HV_VOLTAGE to 260.0,
+                HV_CURRENT to -5.0,
+            ),
+            nowMs = 1_000L,
+            stats = stats,
+        )
+        assertEquals(PowerMode.ICE_CHARGE, stationaryUnknownGear.powerFlow.mode)
+        assertEquals(0.0, stationaryUnknownGear.powerFlow.iceToWheelsKw, 0.001)
+        assertEquals(0.0, stationaryUnknownGear.powerFlow.hvToWheelsKw, 0.001)
+        assertEquals(0.0, stationaryUnknownGear.powerFlow.totalWheelKw, 0.001)
+
+        // 4) Launching from standstill in Drive (D) with accelerator pressed -> EV launch power allowed
+        val driveLaunch = assembler.update(
+            mapOf(
+                SHIFT_GEAR to 6.0, // D
+                SPEED_KMH to 0.0,
+                ACCEL_PEDAL to 15.0,
+                ICE_RPM to 0.0,
+                ICE_TORQUE_NM to 0.0,
+                HV_VOLTAGE to 260.0,
+                HV_CURRENT to 30.0, // +7.8 kW
+            ),
+            nowMs = 3_000L,
+            stats = stats,
+        )
+        assertEquals(7.8, driveLaunch.powerFlow.hvToWheelsKw, 0.05)
+        assertEquals(7.8, driveLaunch.powerFlow.totalWheelKw, 0.05)
+    }
 }

@@ -10,6 +10,7 @@ import com.tomwi.hybriddash.core.obd.signals.SignalFormat
 import com.tomwi.hybriddash.core.obd.signals.SignalRole
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.sim.MockElmAdapter
+import com.tomwi.hybriddash.core.obd.transport.ObdTransport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -181,6 +182,34 @@ class ObdDecodingTest {
         assertTrue(client.request(command("7DF.010C")) is ObdResult.Data)
         // Truncated 7C0 221022 triggers ATFCSH7C0 + ATFCSD300000 + ATFCSM1 rescue and succeeds
         assertTrue(client.request(command("7C0.221022")) is ObdResult.Data)
+    }
+
+    @Test fun `client raises ATST32 and ATAT1 for extended addressing and restores ATST08 afterwards`() = runTest {
+        val delegate = MockElmAdapter(profile)
+        val sent = mutableListOf<String>()
+        val recorder = object : ObdTransport {
+            override val description = delegate.description
+            override suspend fun connect() = delegate.connect()
+            override suspend fun close() = delegate.close()
+            override suspend fun exchange(command: String, timeoutMs: Long): String {
+                sent += command
+                return delegate.exchange(command, timeoutMs)
+            }
+        }
+        val client = ElmClient(recorder)
+        assertTrue(client.initialize().isStn)
+
+        sent.clear()
+        assertTrue(client.request(command("750.2130")) is ObdResult.Data)
+        assertTrue("Expected ATCEA2A in $sent", "ATCEA2A" in sent)
+        assertTrue("Expected ATAT1 in $sent", "ATAT1" in sent)
+        assertTrue("Expected ATST32 in $sent", "ATST32" in sent)
+
+        sent.clear()
+        assertTrue(client.request(command("7DF.010C")) is ObdResult.Data)
+        assertTrue("Expected ATCEA in $sent", "ATCEA" in sent)
+        assertTrue("Expected ATAT2 in $sent", "ATAT2" in sent)
+        assertTrue("Expected ATST08 in $sent", "ATST08" in sent)
     }
 
     @Test fun `adapter errors and edge cases`() {

@@ -109,11 +109,31 @@ class TelemetryAssembler(
         }
         tripFuelL += stepFuelL
 
+        val shiftGear = get(SHIFT_GEAR)?.toInt()?.let { code ->
+            when (code) {
+                0 -> "P"
+                2 -> "R"
+                4 -> "N"
+                6 -> "D"
+                8 -> "B"
+                else -> code.toString()
+            }
+        }
+        val powerFlow = computePowerFlow(
+            iceKw = iceKw,
+            hvKw = hvKw,
+            speedKmh = speed,
+            accelPedalPct = accelPedal,
+            brake = brake,
+            evMode = iceOff && (speed ?: 0.0) > 1.0,
+            shiftGear = shiftGear,
+        )
+
         if (dtHours > 0.0) {
             tripIceOutputWh += (iceKw ?: 0.0) * dtHours * 1000.0
             val fuelKw = fuelGs?.takeIf { it > 0.0 }?.let(EfficiencyCalculator::fuelInputKw) ?: 0.0
             tripFuelEnergyWh += fuelKw * dtHours * 1000.0
-            val driveKw = ((iceKw ?: 0.0) + (hvKw ?: 0.0)).coerceAtLeast(0.0)
+            val driveKw = powerFlow.totalWheelKw.coerceAtLeast(0.0)
             tripDriveOutputWh += driveKw * dtHours * 1000.0
 
             if (hvKw != null) {
@@ -140,15 +160,6 @@ class TelemetryAssembler(
                 }
             }
         }
-
-        val powerFlow = computePowerFlow(
-            iceKw = iceKw,
-            hvKw = hvKw,
-            speedKmh = speed,
-            accelPedalPct = accelPedal,
-            brake = brake,
-            evMode = iceOff && (speed ?: 0.0) > 1.0,
-        )
 
         val tripIceEff = if (tripFuelEnergyWh >= 50.0) {
             (tripIceOutputWh / tripFuelEnergyWh * 100.0).coerceIn(0.0, 60.0)
@@ -242,16 +253,6 @@ class TelemetryAssembler(
         val woutKw = get(HV_WOUT_KW)
         val dischargeLimited = hvKw != null && woutKw != null && woutKw > 0.5 && hvKw >= woutKw * 0.85
         val chargeLimited = hvKw != null && winKw != null && winKw < -0.5 && hvKw <= winKw * 0.85
-        val shiftGear = get(SHIFT_GEAR)?.toInt()?.let { code ->
-            when (code) {
-                0 -> "P"
-                2 -> "R"
-                4 -> "N"
-                6 -> "D"
-                8 -> "B"
-                else -> code.toString()
-            }
-        }
 
         val hvBatteryHealth = HvBatteryHealth(
             blocks = blocks,
@@ -409,9 +410,25 @@ class TelemetryAssembler(
         accelPedalPct: Double?,
         brake: BrakeState,
         evMode: Boolean,
+        shiftGear: String? = null,
     ): PowerFlow {
         val ice = (iceKw ?: 0.0).coerceAtLeast(0.0)
         val hv = hvKw ?: 0.0
+        val inParkOrNeutral = shiftGear == "P" || shiftGear == "N"
+        val stationary = (speedKmh ?: 0.0) < 0.5
+        val canDriveWheels = !inParkOrNeutral && (!stationary || (accelPedalPct ?: 0.0) > 3.0)
+        if (!canDriveWheels) {
+            val iceToHv = if (hv < -0.15) -hv else 0.0
+            val mode = if (ice >= 0.8 && iceToHv >= 0.3) PowerMode.ICE_CHARGE else PowerMode.IDLE
+            return PowerFlow(
+                mode = mode,
+                totalWheelKw = 0.0,
+                iceToWheelsKw = 0.0,
+                iceToHvKw = iceToHv,
+                hvToWheelsKw = 0.0,
+                wheelsToHvKw = 0.0,
+            )
+        }
         val moving = (speedKmh ?: 0.0) >= 2.0
         val coasting = moving && (accelPedalPct?.let { it <= 1.5 } ?: (ice < 1.0))
 

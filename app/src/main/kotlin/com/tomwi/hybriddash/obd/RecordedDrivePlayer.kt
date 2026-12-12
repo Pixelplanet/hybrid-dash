@@ -251,6 +251,17 @@ class RecordedDrivePlayer(private val context: Context) {
 
     private fun buildPowerFlow(iceKw: Double, hvKw: Double, speedKmh: Double, brake: BrakeState): PowerFlow {
         val ice = iceKw.coerceAtLeast(0.0)
+        if (speedKmh < 0.5) {
+            val iceToHv = if (ice > 0.3 && hvKw < -0.3) (-hvKw).coerceAtMost(ice) else 0.0
+            return PowerFlow(
+                mode = if (iceToHv > 0.3) PowerMode.ICE_CHARGE else PowerMode.IDLE,
+                iceToWheelsKw = 0.0,
+                iceToHvKw = iceToHv,
+                hvToWheelsKw = 0.0,
+                wheelsToHvKw = 0.0,
+                totalWheelKw = 0.0,
+            )
+        }
         val total = ice + hvKw
         val mode = when {
             brake != BrakeState.NONE && hvKw < -0.3 -> PowerMode.REGEN

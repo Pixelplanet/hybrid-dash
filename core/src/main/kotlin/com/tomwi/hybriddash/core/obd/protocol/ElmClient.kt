@@ -33,6 +33,7 @@ class ElmClient(private val transport: ObdTransport, private val timeoutMs: Long
     private var receiveFilter: String? = null
     private var extendedAddress: String? = null
     private var explicitFcKey: String? = null
+    private var extendedTimeoutActive: Boolean = false
     private var fallbackAttempted: Boolean = false
 
     suspend fun initialize(): AdapterInfo {
@@ -59,6 +60,7 @@ class ElmClient(private val transport: ObdTransport, private val timeoutMs: Long
         receiveFilter = null
         extendedAddress = null
         explicitFcKey = null
+        extendedTimeoutActive = false
     }
 
     private suspend fun at(cmd: String): String =
@@ -78,14 +80,32 @@ class ElmClient(private val transport: ObdTransport, private val timeoutMs: Long
             header = hdr
         }
         if (eax != extendedAddress) {
-            val ok = if (eax != null) {
-                at("ATCEA$eax") == "OK" && at("ATTA$eax") == "OK"
+            if (eax != null) {
+                if (at("ATCEA$eax") != "OK") {
+                    resetBusState()
+                    return false
+                }
+                at("ATTA$eax")
+                if (!extendedTimeoutActive) {
+                    at("ATAT1")
+                    at("ATST32")
+                    extendedTimeoutActive = true
+                }
             } else {
-                at("ATCEA") == "OK" && at("ATTAF1") == "OK"
-            }
-            if (!ok) {
-                resetBusState()
-                return false
+                if (at("ATCEA") != "OK") {
+                    resetBusState()
+                    return false
+                }
+                at("ATTAF1")
+                if (extendedTimeoutActive) {
+                    if (adapter?.isStn == true) {
+                        at("ATAT2")
+                        at("ATST08")
+                    } else {
+                        at("ATST19")
+                    }
+                    extendedTimeoutActive = false
+                }
             }
             extendedAddress = eax
         }
