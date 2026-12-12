@@ -179,4 +179,23 @@ class ObdProbeRunnerTest {
             com.tomwi.hybriddash.core.obd.protocol.ObdSafety.requireReadOnly(r.service, r.pid)
         }
     }
+
+    @Test fun `body comfort settings preset builds 60 read-only 7C0 and 750 probes`() {
+        val profile = VehicleProfile.load()
+        val reqs = ObdProbeRunner.buildPresetRequests(ProbePreset.BODY_COMFORT_SETTINGS, profile)
+        assertEquals(60, reqs.size)
+        assertTrue(reqs.any { it.hdr == "7C0" && it.service == "21" && it.pid == "A1" })
+        val a7 = reqs.single { it.hdr == "7C0" && it.service == "21" && it.pid == "A7" }
+        assertEquals(3, a7.signals.size)
+        val ac = reqs.single { it.hdr == "7C0" && it.service == "21" && it.pid == "AC" }
+        assertEquals(1, ac.signals.size)
+        assertTrue(reqs.any { it.hdr == "750" && it.eax == "40" && it.service == "21" && it.pid == "00" })
+        assertTrue(reqs.any { it.hdr == "750" && it.eax == "40" && it.service == "21" && it.pid == "A0" })
+        assertTrue(reqs.any { it.hdr == "750" && it.eax == "40" && it.service == "22" && it.pid == "F187" })
+        assertTrue(reqs.any { it.hdr == "750" && it.eax == "B0" && it.service == "21" && it.pid == "00" })
+        assertTrue(reqs.any { it.hdr == "750" && it.eax == "B5" && it.service == "21" && it.pid == "00" })
+        reqs.forEach { r ->
+            com.tomwi.hybriddash.core.obd.protocol.ObdSafety.requireReadOnly(r.service, r.pid)
+        }
+    }
 }

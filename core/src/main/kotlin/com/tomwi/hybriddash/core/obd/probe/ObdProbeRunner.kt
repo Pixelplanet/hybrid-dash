@@ -5,6 +5,7 @@ import com.tomwi.hybriddash.core.obd.protocol.ObdSafety
 import com.tomwi.hybriddash.core.obd.protocol.ParsedResponse
 import com.tomwi.hybriddash.core.obd.signals.Signal
 import com.tomwi.hybriddash.core.obd.signals.SignalCodec
+import com.tomwi.hybriddash.core.obd.signals.SignalFormat
 import com.tomwi.hybriddash.core.obd.signals.VehicleProfile
 import com.tomwi.hybriddash.core.obd.transport.ObdTransport
 import java.util.Locale
@@ -12,6 +13,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 enum class ProbePreset(val title: String, val subtitle: String) {
+    BODY_COMFORT_SETTINGS(
+        "Body & Comfort Check (Read-Only)",
+        "Read-only (Mode 21/22) check of Meter (7C0) chimes & Main Body ECU (750:40) comfort/door/window registers",
+    ),
     DIAGNOSTIC_EXTRAS(
         "Diagnostic Extras Hunt",
         "Probes 32 unverified M20A-FXS & chassis extras: 4-wheel speeds, electric water pump, D-4S fuel rail, VVT-iE, GPF, HVAC & EPB",
@@ -99,6 +104,8 @@ object ObdProbeRunner {
     private val eaxRegex = Regex("[0-9A-F]{2}")
 
     fun buildPresetRequests(preset: ProbePreset, profile: VehicleProfile): List<ProbeRequest> = when (preset) {
+        ProbePreset.BODY_COMFORT_SETTINGS -> buildBodyComfortSettingsRequests()
+
         ProbePreset.DIAGNOSTIC_EXTRAS -> buildDiagnosticExtrasRequests()
 
         ProbePreset.MISSING_PIDS -> buildList {
@@ -138,6 +145,150 @@ object ObdProbeRunner {
                 pid = c.pid,
                 label = c.signals.firstOrNull()?.name ?: c.key,
                 signals = c.signals,
+            )
+        }
+    }
+
+    private fun buildBodyComfortSettingsRequests(): List<ProbeRequest> = buildList {
+        // 1) Combination Meter (7C0 -> 7C8): verified OBDb read-only chime & switch PIDs + customize scan (18)
+        add(
+            ProbeRequest(
+                hdr = "7C0",
+                rax = "7C8",
+                service = "21",
+                pid = "A1",
+                label = "Key Remind Sound 7C0 21A1",
+                signals = listOf(Signal(id = "KEY_REMIND_SOUND", name = "Key Remind Sound", fmt = SignalFormat(bix = 0, len = 8, unit = "scalar"))),
+            ),
+        )
+        add(
+            ProbeRequest(
+                hdr = "7C0",
+                rax = "7C8",
+                service = "21",
+                pid = "A7",
+                label = "Seat Belt Beeps 7C0 21A7",
+                signals = listOf(
+                    Signal(id = "SEAT_BELT_BEEP_DRIVER", name = "Seatbelt Beep Driver", fmt = SignalFormat(bix = 0, len = 1, unit = "offon")),
+                    Signal(id = "SEAT_BELT_BEEP_PASSENGER", name = "Seatbelt Beep Passenger", fmt = SignalFormat(bix = 1, len = 1, unit = "offon")),
+                    Signal(id = "SEAT_BELT_BEEP_REMINDER", name = "Seatbelt Beep Reminder", fmt = SignalFormat(bix = 2, len = 1, unit = "offon")),
+                ),
+            ),
+        )
+        add(
+            ProbeRequest(
+                hdr = "7C0",
+                rax = "7C8",
+                service = "21",
+                pid = "AC",
+                label = "Reverse Beep 7C0 21AC",
+                signals = listOf(Signal(id = "REVERSE_BEEP", name = "Reverse Beep", fmt = SignalFormat(bix = 1, len = 1, unit = "onoff"))),
+            ),
+        )
+        add(
+            ProbeRequest(
+                hdr = "7C0",
+                rax = "7C8",
+                service = "21",
+                pid = "12",
+                label = "Meter Switches & Seatbelt Buckle 7C0 2112",
+                signals = listOf(
+                    Signal(id = "TAIL_CANCEL_SW", name = "Tail Cancel SW", fmt = SignalFormat(bix = 2, len = 1, unit = "offon")),
+                    Signal(id = "P_SEATBELT_BUCKLE_SW", name = "P Seatbelt Buckle SW", fmt = SignalFormat(bix = 8, len = 1, unit = "offon")),
+                    Signal(id = "CHECK_ENGINE_SW", name = "Check Engine SW", fmt = SignalFormat(bix = 15, len = 1, unit = "offon")),
+                    Signal(id = "OIL_PRESSURE_SW", name = "Oil Pressure SW", fmt = SignalFormat(bix = 35, len = 1, unit = "offon")),
+                ),
+            ),
+        )
+        add(
+            ProbeRequest(
+                hdr = "7C0",
+                rax = "7C8",
+                service = "21",
+                pid = "68",
+                label = "Instrument Rheostat 7C0 2168",
+                signals = listOf(Signal(id = "RHEOSTAT", name = "Rheostat", fmt = SignalFormat(bix = 0, len = 8, unit = "scalar"))),
+            ),
+        )
+        val coveredMeterPids = setOf("A1", "A7", "AC")
+        for (pidNum in 0xA0..0xAF) {
+            val pid = "%02X".format(Locale.US, pidNum)
+            if (pid !in coveredMeterPids) {
+                add(ProbeRequest(hdr = "7C0", rax = "7C8", service = "21", pid = pid, label = "Meter Customize 7C0 21$pid"))
+            }
+        }
+
+        // 2) Main Body ECU (750:40 -> 758): Mode 21 00..0F, A0..AF, and Mode 22 identity/config (36)
+        for (pidNum in 0x00..0x0F) {
+            val pid = "%02X".format(Locale.US, pidNum)
+            add(
+                ProbeRequest(
+                    hdr = "750",
+                    rax = "758",
+                    eax = "40",
+                    testerAddr = "40",
+                    service = "21",
+                    pid = pid,
+                    label = "Main Body 750:40 21$pid",
+                    fcm1Hint = true,
+                ),
+            )
+        }
+        for (pidNum in 0xA0..0xAF) {
+            val pid = "%02X".format(Locale.US, pidNum)
+            add(
+                ProbeRequest(
+                    hdr = "750",
+                    rax = "758",
+                    eax = "40",
+                    testerAddr = "40",
+                    service = "21",
+                    pid = pid,
+                    label = "Main Body Customize 750:40 21$pid",
+                    fcm1Hint = true,
+                ),
+            )
+        }
+        for ((pid, label) in listOf(
+            "F187" to "Main Body Part Number 750:40 22F187",
+            "1000" to "Main Body 750:40 221000",
+            "1001" to "Main Body 750:40 221001",
+            "1002" to "Main Body 750:40 221002",
+        )) {
+            add(
+                ProbeRequest(
+                    hdr = "750",
+                    rax = "758",
+                    eax = "40",
+                    testerAddr = "40",
+                    service = "22",
+                    pid = pid,
+                    label = label,
+                    fcm1Hint = true,
+                ),
+            )
+        }
+
+        // 3) Body Gateway & Sub-ECU presence pings (6)
+        add(ProbeRequest(hdr = "750", rax = "758", service = "21", pid = "00", label = "Body Gateway Direct 750 2100"))
+        add(ProbeRequest(hdr = "750", rax = "758", service = "22", pid = "F187", label = "Body Gateway Part Number 750 22F187"))
+        for ((subAddr, label) in listOf(
+            "90" to "Driver Door Sub-ECU 750:90",
+            "B0" to "Door/Window Sub-ECU 750:B0",
+            "B5" to "Smart Key Sub-ECU 750:B5",
+            "EC" to "Body Aux Sub-ECU 750:EC",
+        )) {
+            add(
+                ProbeRequest(
+                    hdr = "750",
+                    rax = "758",
+                    eax = subAddr,
+                    testerAddr = subAddr,
+                    service = "21",
+                    pid = "00",
+                    label = label,
+                    fcm1Hint = true,
+                ),
             )
         }
     }

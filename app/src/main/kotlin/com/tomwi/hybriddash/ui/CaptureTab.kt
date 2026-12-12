@@ -202,7 +202,7 @@ fun CaptureTab(
 
         CockpitCard {
             SectionHeader("Preset Probes")
-            val primaryPreset = ProbePreset.DIAGNOSTIC_EXTRAS
+            val primaryPreset = ProbePreset.BODY_COMFORT_SETTINGS
             Button(
                 enabled = !running && !isMoving && !adapterMissing,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

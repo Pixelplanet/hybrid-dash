@@ -73,8 +73,23 @@ class TelemetryAssembler(
         val fuelLph = fuelGs?.let(FuelCalculator::litresPerHour)
         val bsfc = if (fuelGs != null && iceKw != null) BsfcCalculator.bsfc(fuelGs, iceKw) else null
         val iceEff = if (fuelGs != null && iceKw != null) EfficiencyCalculator.iceThermalEffPct(fuelGs, iceKw) else null
-        val hybridEff = if (fuelGs != null && iceKw != null) EfficiencyCalculator.hybridInstantEffPct(fuelGs, iceKw, hvKw) else null
         val accelPedal = get(ACCEL_PEDAL)
+        val shiftGear = get(SHIFT_GEAR)?.toInt()?.let { code ->
+            when (code) {
+                0 -> "P"
+                2 -> "R"
+                4 -> "N"
+                6 -> "D"
+                8 -> "B"
+                else -> code.toString()
+            }
+        }
+        val canDrive = canDriveWheels(shiftGear, speed, accelPedal)
+        val hybridEff = if (fuelGs != null && iceKw != null) {
+            EfficiencyCalculator.hybridInstantEffPct(fuelGs, iceKw, hvKw, canDriveWheels = canDrive)
+        } else {
+            null
+        }
 
         values[SPEED_KMH]?.let { v ->
             lastSpeed?.let { prev ->
@@ -109,16 +124,6 @@ class TelemetryAssembler(
         }
         tripFuelL += stepFuelL
 
-        val shiftGear = get(SHIFT_GEAR)?.toInt()?.let { code ->
-            when (code) {
-                0 -> "P"
-                2 -> "R"
-                4 -> "N"
-                6 -> "D"
-                8 -> "B"
-                else -> code.toString()
-            }
-        }
         val powerFlow = computePowerFlow(
             iceKw = iceKw,
             hvKw = hvKw,
@@ -134,7 +139,7 @@ class TelemetryAssembler(
             val fuelKw = fuelGs?.takeIf { it > 0.0 }?.let(EfficiencyCalculator::fuelInputKw) ?: 0.0
             tripFuelEnergyWh += fuelKw * dtHours * 1000.0
             val driveKw = powerFlow.totalWheelKw.coerceAtLeast(0.0)
-            tripDriveOutputWh += driveKw * dtHours * 1000.0
+            tripDriveOutputWh += driveKw * EfficiencyCalculator.DRIVELINE_EFF * dtHours * 1000.0
 
             if (hvKw != null) {
                 if (hvKw > 0.05) {
@@ -403,6 +408,12 @@ class TelemetryAssembler(
         )
     }
 
+    private fun canDriveWheels(shiftGear: String?, speedKmh: Double?, accelPedalPct: Double?): Boolean {
+        val inParkOrNeutral = shiftGear == "P" || shiftGear == "N"
+        val stationary = (speedKmh ?: 0.0) < 0.5
+        return !inParkOrNeutral && (!stationary || (accelPedalPct ?: 0.0) > 3.0)
+    }
+
     private fun computePowerFlow(
         iceKw: Double?,
         hvKw: Double?,
@@ -414,10 +425,7 @@ class TelemetryAssembler(
     ): PowerFlow {
         val ice = (iceKw ?: 0.0).coerceAtLeast(0.0)
         val hv = hvKw ?: 0.0
-        val inParkOrNeutral = shiftGear == "P" || shiftGear == "N"
-        val stationary = (speedKmh ?: 0.0) < 0.5
-        val canDriveWheels = !inParkOrNeutral && (!stationary || (accelPedalPct ?: 0.0) > 3.0)
-        if (!canDriveWheels) {
+        if (!canDriveWheels(shiftGear, speedKmh, accelPedalPct)) {
             val iceToHv = if (hv < -0.15) -hv else 0.0
             val mode = if (ice >= 0.8 && iceToHv >= 0.3) PowerMode.ICE_CHARGE else PowerMode.IDLE
             return PowerFlow(

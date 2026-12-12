@@ -91,7 +91,13 @@ class DomainTest {
         assertNull(EfficiencyCalculator.iceThermalEffPct(0.5, 1.0))
 
         val hybridChg = EfficiencyCalculator.hybridInstantEffPct(1.70, 30.0, -10.0)!!
-        assertEquals(39.40, hybridChg, 0.25)
+        assertEquals(37.76, hybridChg, 0.25)
+
+        // While parked, only HV battery charging counts as useful hybrid output (no false wheel work)
+        val parkedChargeEff = EfficiencyCalculator.hybridInstantEffPct(1.00, 5.51, -3.10, canDriveWheels = false)!!
+        assertEquals(6.34, parkedChargeEff, 0.2)
+        val parkedNoChargeEff = EfficiencyCalculator.hybridInstantEffPct(1.00, 4.0, 0.5, canDriveWheels = false)!!
+        assertEquals(0.0, parkedNoChargeEff, 0.01)
     }
 
     @Test fun `assembler separates brake regen from engine charge and compares GPS speed`() {
@@ -341,6 +347,7 @@ class DomainTest {
                 SPEED_KMH to 0.0,
                 ICE_RPM to 1350.0,
                 ICE_TORQUE_NM to 39.0, // ~5.51 kW
+                FUEL_RATE_GS to 1.0, // 43.0 kW fuel -> ~12.8% ICE eff, ~6.3% hybrid eff
                 HV_VOLTAGE to 260.0,
                 HV_CURRENT to -11.9, // ~ -3.094 kW
             ),
@@ -353,6 +360,8 @@ class DomainTest {
         assertEquals(0.0, parkCharge.powerFlow.wheelsToHvKw, 0.001)
         assertEquals(0.0, parkCharge.powerFlow.totalWheelKw, 0.001)
         assertEquals(3.094, parkCharge.powerFlow.iceToHvKw, 0.01)
+        assertEquals(12.8, parkCharge.iceThermalEffPct!!, 0.3)
+        assertTrue("Expected parked hybrid efficiency < 7.5%, got ${parkCharge.hybridThermalEffPct}", parkCharge.hybridThermalEffPct!! < 7.5)
 
         // 2) Warm-up in Park with positive HV draw and pedal pressed -> still zero wheel flow
         val parkDraw = assembler.update(
