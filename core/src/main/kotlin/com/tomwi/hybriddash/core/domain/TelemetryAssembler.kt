@@ -84,12 +84,6 @@ class TelemetryAssembler(
                 else -> code.toString()
             }
         }
-        val canDrive = canDriveWheels(shiftGear, speed, accelPedal)
-        val hybridEff = if (fuelGs != null && iceKw != null) {
-            EfficiencyCalculator.hybridInstantEffPct(fuelGs, iceKw, hvKw, canDriveWheels = canDrive)
-        } else {
-            null
-        }
 
         values[SPEED_KMH]?.let { v ->
             lastSpeed?.let { prev ->
@@ -112,6 +106,12 @@ class TelemetryAssembler(
             slrMa = get(BRAKE_SLR_MA),
             regenCoop = get(REGEN_COOPERATION)?.let { it > 0.5 },
         )
+        val canDrive = canDriveWheels(shiftGear, speed, accelPedal, brake)
+        val hybridEff = if (fuelGs != null && iceKw != null) {
+            EfficiencyCalculator.hybridInstantEffPct(fuelGs, iceKw, hvKw, canDriveWheels = canDrive)
+        } else {
+            null
+        }
 
         val stepKm = (speed ?: 0.0) * dtHours
         val stepFuelL = (fuelLph ?: 0.0) * dtHours
@@ -408,10 +408,16 @@ class TelemetryAssembler(
         )
     }
 
-    private fun canDriveWheels(shiftGear: String?, speedKmh: Double?, accelPedalPct: Double?): Boolean {
+    private fun canDriveWheels(
+        shiftGear: String?,
+        speedKmh: Double?,
+        accelPedalPct: Double?,
+        brake: BrakeState,
+    ): Boolean {
         val inParkOrNeutral = shiftGear == "P" || shiftGear == "N"
         val stationary = (speedKmh ?: 0.0) < 0.5
-        return !inParkOrNeutral && (!stationary || (accelPedalPct ?: 0.0) > 3.0)
+        val launching = shiftGear != null && !inParkOrNeutral && brake == BrakeState.NONE && (accelPedalPct ?: 0.0) > 18.0
+        return !inParkOrNeutral && (!stationary || launching)
     }
 
     private fun computePowerFlow(
@@ -425,7 +431,7 @@ class TelemetryAssembler(
     ): PowerFlow {
         val ice = (iceKw ?: 0.0).coerceAtLeast(0.0)
         val hv = hvKw ?: 0.0
-        if (!canDriveWheels(shiftGear, speedKmh, accelPedalPct)) {
+        if (!canDriveWheels(shiftGear, speedKmh, accelPedalPct, brake)) {
             val iceToHv = if (hv < -0.15) -hv else 0.0
             val mode = if (ice >= 0.8 && iceToHv >= 0.3) PowerMode.ICE_CHARGE else PowerMode.IDLE
             return PowerFlow(

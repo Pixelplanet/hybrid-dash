@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,6 +64,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -362,7 +364,7 @@ private fun DashboardTab(
         // Top cockpit header
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -386,22 +388,20 @@ private fun DashboardTab(
                     )
                 }
                 Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            "HybridDash",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CockpitColors.TextPrimary,
-                        )
-                        StatusPill("v${BuildConfig.VERSION_NAME}", CockpitColors.Cyan)
-                    }
+                    Text(
+                        "HybridDash",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CockpitColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         state.source.ifBlank { "Standby" },
                         fontSize = 12.sp,
                         color = CockpitColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -415,8 +415,9 @@ private fun DashboardTab(
                 OutlinedButton(
                     onClick = onOpenAutoPreview,
                     shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text("Auto View", fontSize = 12.sp)
+                    Text("Auto View", fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -1228,10 +1229,18 @@ private fun AdapterTab(
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Adapter & Updates", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CockpitColors.TextPrimary)
+            Text(
+                "Adapter & Updates",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = CockpitColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             StatusPill("v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE}) · ${BuildConfig.FLAVOR}", CockpitColors.Cyan)
         }
 

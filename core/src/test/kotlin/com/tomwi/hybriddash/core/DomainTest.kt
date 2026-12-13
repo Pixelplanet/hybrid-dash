@@ -382,13 +382,14 @@ class DomainTest {
         assertEquals(0.0, parkDraw.powerFlow.hvToWheelsKw, 0.001)
         assertEquals(0.0, parkDraw.powerFlow.totalWheelKw, 0.001)
 
-        // 3) Stationary with shiftGear absent (null) and zero pedal -> zero wheel flow
+        // 3) Stationary with shiftGear absent (null) and Toyota resting pedal (~16% APP_D) -> zero wheel flow & parked hybrid eff
         val stationaryUnknownGear = TelemetryAssembler("test").update(
             mapOf(
                 SPEED_KMH to 0.0,
-                ACCEL_PEDAL to 0.0,
+                ACCEL_PEDAL to 16.0,
                 ICE_RPM to 1350.0,
                 ICE_TORQUE_NM to 39.0,
+                FUEL_RATE_GS to 1.0,
                 HV_VOLTAGE to 260.0,
                 HV_CURRENT to -5.0,
             ),
@@ -399,13 +400,14 @@ class DomainTest {
         assertEquals(0.0, stationaryUnknownGear.powerFlow.iceToWheelsKw, 0.001)
         assertEquals(0.0, stationaryUnknownGear.powerFlow.hvToWheelsKw, 0.001)
         assertEquals(0.0, stationaryUnknownGear.powerFlow.totalWheelKw, 0.001)
+        assertTrue(stationaryUnknownGear.hybridThermalEffPct!! < 7.5)
 
-        // 4) Launching from standstill in Drive (D) with accelerator pressed -> EV launch power allowed
+        // 4) Launching from standstill in Drive (D) with accelerator pressed (>18% APP_D) -> EV launch power allowed
         val driveLaunch = assembler.update(
             mapOf(
                 SHIFT_GEAR to 6.0, // D
                 SPEED_KMH to 0.0,
-                ACCEL_PEDAL to 15.0,
+                ACCEL_PEDAL to 25.0,
                 ICE_RPM to 0.0,
                 ICE_TORQUE_NM to 0.0,
                 HV_VOLTAGE to 260.0,
