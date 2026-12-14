@@ -46,6 +46,9 @@ class RecordedDrivePlayer(private val context: Context) {
         var prevLat: Double? = null
         var prevLon: Double? = null
         var cumDistanceKm = 0.0
+        var cumEvDistKm = 0.0
+        var cumTimeHours = 0.0
+        var cumEvTimeHours = 0.0
         var prevSampleMs = baseStartMs
         var prevIceKw = 0.0
         var estFuelL = 0.0
@@ -54,6 +57,9 @@ class RecordedDrivePlayer(private val context: Context) {
             val s = samples[idx]
             if (idx == 0) {
                 cumDistanceKm = 0.0
+                cumEvDistKm = 0.0
+                cumTimeHours = 0.0
+                cumEvTimeHours = 0.0
                 estFuelL = 0.0
                 prevLat = s.gpsLat
                 prevLon = s.gpsLon
@@ -62,6 +68,11 @@ class RecordedDrivePlayer(private val context: Context) {
                 val dtHours = ((s.timestampMs - prevSampleMs).coerceIn(200L, 5_000L)) / 3600_000.0
                 val spd = s.speedKmh ?: s.gpsSpeedKmh ?: 0.0
                 cumDistanceKm += spd * dtHours
+                cumTimeHours += dtHours
+                if ((s.iceRpm ?: 0.0) < 50.0) {
+                    cumEvDistKm += spd * dtHours
+                    cumEvTimeHours += dtHours
+                }
                 val ice = s.iceKw ?: prevIceKw
                 val bsfc = s.bsfc ?: 228.0
                 if (ice > 0.2) {
@@ -149,6 +160,8 @@ class RecordedDrivePlayer(private val context: Context) {
                     avgL100 = avgL100,
                     tripKm = cumDistanceKm,
                     tripFuelL = estFuelL,
+                    evDistancePct = if (cumDistanceKm > 0.05) (cumEvDistKm / cumDistanceKm * 100.0).coerceIn(0.0, 100.0) else null,
+                    evTimePct = if (cumTimeHours > 10.0 / 3600.0) (cumEvTimeHours / cumTimeHours * 100.0).coerceIn(0.0, 100.0) else null,
                     estimatedRangeKm = s.fuelLevelL?.let { fl -> avgL100?.takeIf { it > 0.5 }?.let { fl / it * 100.0 } },
                     warmup = warmupStage,
                     brake = brakeState,

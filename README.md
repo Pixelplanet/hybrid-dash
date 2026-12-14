@@ -6,7 +6,7 @@ Real-time OBD-II telemetry dashboard, trip analyzer, and Android Auto companion 
 
 ---
 
-## Screenshots (`v0.8.0`)
+## Screenshots (`v0.8.1`)
 
 <table>
   <tr>
@@ -57,7 +57,7 @@ Real-time OBD-II telemetry dashboard, trip analyzer, and Android Auto companion 
 - **Automatic Trip Logging & Map Replay:** Records 1 Hz trips locally in SQLite with automatic car-off pause/finalize, optional **Continue Trip** resumption across short stops, JSON/CSV export, and an interactive OpenStreetMap trip viewer (`Offline`/cached tiles, zoom & pan).
 - **Offline Demo & Replay:** Includes an offline **Recorded Drive** playback option (using real M20A-FXS telemetry with anonymized synthetic GPS coordinates).
 - **Read-Only PID Discovery (`Capture` Tab):** Preset sweeps for diagnostic extras, HV battery registers, TPMS Mode 21 discovery, 12 V/DC-DC snapshots, and read-only Body/Comfort register inspection, exporting JSON/CSV reports.
-- **Android Auto & In-App Updates:** `personal` flavor renders the full widescreen dashboard on Android Auto head units with three switchable views (**Drive**, **Battery & TPMS**, and **Thermal**), hardware power-split graphics, `Max Charge`/`Max Assist` battery limits, and on-screen **Mode** (`Power Flow` / `Economy` / `Efficiency`) & **Reconnect** actions (plus an interactive `Auto View` preview on phone); **Adapter -> App Updates** checks GitHub Releases for new APKs.
+- **Android Auto & In-App Updates:** `personal` flavor renders a 3-column widescreen dashboard on Android Auto head units with hardware power-split graphics, **Battery Limits** (`Max Charge`/`Max Assist`), stacked **Energy Recovery** (Brake Regen vs. Engine Charge), **Efficiency & EV Share** (`ICE/Hybrid η`, `BSFC`), and **HV SOC & Brake Coach** cards, trip/fuel/temp summary strip, and three switchable views (**Drive**, **Battery & TPMS**, **Thermal**) plus an on-screen **Mode** (`Power Flow` / `Economy` / `Efficiency`) & **Reconnect** strip (with an interactive `Auto View` preview on phone); **Adapter -> App Updates** checks GitHub Releases for new APKs.
 
 ---
 

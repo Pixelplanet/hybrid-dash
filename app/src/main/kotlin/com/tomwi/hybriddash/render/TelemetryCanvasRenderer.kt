@@ -159,51 +159,190 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
 
     private fun drawDriveWide(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette, heroMode: DriveHeroMode) {
         val h = b.height
-        val barTop = b.top + h * 0.11f
-        val barBottom = b.bottom - h * 0.13f
-        val barW = b.width * 0.064f
-        val gap = b.width * 0.034f
+        val barTop = b.top + h * 0.105f
+        val barBottom = b.bottom - h * 0.12f
+        val barW = b.width * 0.062f
+        val gap = b.width * 0.024f
 
-        val iceX = b.left + gap * 0.35f
-        labeledPowerBar(c, "ICE", num(s.iceKw, 0, "kW"), iceX, barTop, barW, barBottom, 0f, ((s.iceKw ?: 0.0) / ICE_MAX_KW).toFloat(), iceColor(s, p), b.top + h * 0.075f, b.bottom, h * 0.062f, h * 0.068f, p, zeroLine = false)
+        val iceX = b.left + gap * 0.25f
+        labeledPowerBar(c, "ICE", num(s.iceKw, 0, "kW"), iceX, barTop, barW, barBottom, 0f, ((s.iceKw ?: 0.0) / ICE_MAX_KW).toFloat(), iceColor(s, p), b.top + h * 0.072f, b.bottom, h * 0.060f, h * 0.066f, p, zeroLine = false)
 
         val hvX = iceX + barW + gap
         val hv = ((s.hvKw ?: 0.0) / HV_MAX_KW).toFloat().coerceIn(-1f, 1f)
-        labeledPowerBar(c, "HV", num(s.hvKw, 0, "kW"), hvX, barTop, barW, barBottom, 0.5f, 0.5f + hv / 2, hvColor(hv), b.top + h * 0.075f, b.bottom, h * 0.062f, h * 0.068f, p, zeroLine = true)
+        labeledPowerBar(c, "HV", num(s.hvKw, 0, "kW"), hvX, barTop, barW, barBottom, 0.5f, 0.5f + hv / 2, hvColor(hv), b.top + h * 0.072f, b.bottom, h * 0.060f, h * 0.066f, p, zeroLine = true)
 
-        val socX = b.right - gap * 0.35f - barW
-        labeledPowerBar(c, "SOC", num(s.socPct, 0, "%"), socX, barTop, barW, barBottom, 0f, ((s.socPct ?: 0.0) / 100.0).toFloat(), socColor(s.socPct, p), b.top + h * 0.075f, b.bottom, h * 0.062f, h * 0.068f, p, zeroLine = false)
-
-        val brakeW = barW * 2.0f
-        val brakeX = socX - gap - brakeW
-        drawBrakeColumn(c, brakeX, b.top, brakeW, barTop, barBottom, h, s, p)
-
-        val centerLeft = hvX + barW + gap * 0.65f
-        val centerRight = brakeX - gap * 0.65f
-        val centerBox = Box(centerLeft, b.top, centerRight.coerceAtLeast(centerLeft + 160f), b.bottom)
+        val centerLeft = hvX + barW + gap * 0.85f
+        val centerW = (b.width * 0.495f).coerceAtLeast(180f)
+        val centerRight = (centerLeft + centerW).coerceAtMost(b.right - 140f)
+        val centerBox = Box(centerLeft, b.top, centerRight, b.bottom)
         when (heroMode) {
             DriveHeroMode.POWER_FLOW -> drawPowerFlowCenter(c, centerBox, s, p, compact = false)
             DriveHeroMode.ECONOMY -> drawEconomyHero(c, centerBox.centerX, b.top, h, centerBox.width, s, p)
             DriveHeroMode.EFFICIENCY -> drawEfficiencyHero(c, centerBox.centerX, b.top, h, centerBox.width, s, p)
         }
+
+        val rightLeft = centerBox.right + gap * 0.85f
+        if (b.right - rightLeft >= 110f) {
+            drawDriveTelemetryColumn(c, Box(rightLeft, b.top, b.right, b.bottom), s, p)
+        }
     }
 
-    private fun drawBrakeColumn(c: Canvas, brakeX: Float, top: Float, brakeW: Float, barTop: Float, barBottom: Float, h: Float, s: HybridTelemetryState, p: Palette) {
-        val cx = brakeX + brakeW * 0.5f
-        val cy = barTop + h * 0.17f
-        val r = h * 0.125f
-        val col = brakeColor(s.brake, p)
-        label(c, "BRAKE", cx, top + h * 0.075f, h * 0.062f, p.dim)
-        if (s.brake != BrakeState.NONE) {
-            fill.color = withAlpha(col, 48)
-            c.drawCircle(cx, cy, r * 1.25f, fill)
+    private fun drawDriveTelemetryColumn(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette) {
+        val gap = b.height * 0.03f
+        val usableH = b.height - gap * 2f
+        val card1H = usableH * 0.36f
+        val card2H = usableH * 0.36f
+        val card1 = Box(b.left, b.top, b.right, b.top + card1H)
+        val card2 = Box(b.left, card1.bottom + gap, b.right, card1.bottom + gap + card2H)
+        val card3 = Box(b.left, card2.bottom + gap, b.right, b.bottom)
+
+        drawEnergyRecoveryCard(c, card1, s, p, compact = false)
+        drawEfficiencyEvCard(c, card2, s, p)
+        drawSocBrakeCard(c, card3, s, p, compact = false)
+    }
+
+    private fun drawEnergyRecoveryCard(c: Canvas, box: Box, s: HybridTelemetryState, p: Palette, compact: Boolean) {
+        drawPanelCard(c, box, accent = GREEN, p = p)
+        val padX = box.width * 0.055f
+        val padY = box.height * 0.10f
+        val inner = Box(box.left + padX, box.top + padY, box.right - padX, box.bottom - padY)
+        val h = inner.height
+
+        val totalWh = s.regenBrakeWh + s.engineChargeWh
+        val regenSharePct = if (totalWh >= 1.0) ((s.regenBrakeWh / totalWh) * 100.0).coerceIn(0.0, 100.0) else null
+
+        val headSz = minOf(h * 0.17f, inner.width * 0.056f)
+        val headY = inner.top + headSz * 0.9f
+        label(c, "ENERGY RECOVERY", inner.left, headY, headSz, p.dim, Paint.Align.LEFT)
+        val shareTxt = regenSharePct?.let { "%.0f%% FREE".format(Locale.US, it) } ?: "-- FREE"
+        val shareCol = if ((regenSharePct ?: 0.0) >= 50.0) GREEN else AQUA
+        label(c, shareTxt, inner.right, headY, headSz, shareCol, Paint.Align.RIGHT)
+
+        val rowSz = minOf(h * (if (compact) 0.21f else 0.195f), inner.width * 0.068f)
+        val row1Y = inner.top + h * 0.44f
+        val row2Y = inner.top + h * 0.69f
+        label(c, "Brake Regen", inner.left, row1Y, rowSz, p.text, Paint.Align.LEFT)
+        label(c, energy(s.regenBrakeWh), inner.right, row1Y, rowSz * 1.05f, GREEN, Paint.Align.RIGHT)
+        label(c, "Engine → HV", inner.left, row2Y, rowSz, p.text, Paint.Align.LEFT)
+        label(c, energy(s.engineChargeWh), inner.right, row2Y, rowSz * 1.05f, AQUA, Paint.Align.RIGHT)
+
+        // Dual-color Regen vs Engine Charge split bar
+        val barTop = inner.bottom - h * 0.14f
+        val barBot = inner.bottom
+        val barRad = (barBot - barTop) * 0.5f
+        fill.color = p.panel
+        rect.set(inner.left, barTop, inner.right, barBot)
+        c.drawRoundRect(rect, barRad, barRad, fill)
+        if (totalWh >= 1.0) {
+            val regenFrac = (s.regenBrakeWh / totalWh).toFloat().coerceIn(0f, 1f)
+            val splitX = inner.left + inner.width * regenFrac
+            if (regenFrac > 0.01f) {
+                fill.color = GREEN
+                rect.set(inner.left, barTop, splitX, barBot)
+                c.drawRoundRect(rect, barRad, barRad, fill)
+            }
+            if (regenFrac < 0.99f) {
+                fill.color = AQUA
+                rect.set(splitX, barTop, inner.right, barBot)
+                c.drawRoundRect(rect, barRad, barRad, fill)
+            }
         }
-        fill.color = col
-        c.drawCircle(cx, cy, r, fill)
-        stroke.color = p.border
-        stroke.strokeWidth = 1.5f
-        c.drawCircle(cx, cy, r, stroke)
-        drawBrakePips(c, brakeX, barBottom - h * 0.28f, brakeW, barBottom, s.brakeHistory, p)
+    }
+
+    private fun drawEfficiencyEvCard(c: Canvas, box: Box, s: HybridTelemetryState, p: Palette) {
+        drawPanelCard(c, box, accent = CYAN, p = p)
+        val padX = box.width * 0.055f
+        val padY = box.height * 0.10f
+        val inner = Box(box.left + padX, box.top + padY, box.right - padX, box.bottom - padY)
+        val h = inner.height
+
+        val headSz = minOf(h * 0.17f, inner.width * 0.056f)
+        val headY = inner.top + headSz * 0.9f
+        label(c, "EFFICIENCY & EV", inner.left, headY, headSz, p.dim, Paint.Align.LEFT)
+        val rightTag = when {
+            s.evMode -> "EV MODE"
+            s.bsfcGkWh != null -> "%.0f g/kWh".format(Locale.US, s.bsfcGkWh)
+            else -> "-- g/kWh"
+        }
+        val rightCol = if (s.evMode) GREEN else iceColor(s, p)
+        label(c, rightTag, inner.right, headY, headSz, rightCol, Paint.Align.RIGHT)
+
+        val rowSz = minOf(h * 0.19f, inner.width * 0.064f)
+        val row1Y = inner.top + h * 0.44f
+        val row2Y = inner.top + h * 0.69f
+        label(c, "ICE / Hybrid η", inner.left, row1Y, rowSz, p.text, Paint.Align.LEFT)
+        label(c, "${pct(s.tripIceThermalEffPct)} / ${pct(s.tripHybridThermalEffPct)}", inner.right, row1Y, rowSz * 1.05f, CYAN, Paint.Align.RIGHT)
+
+        val evShareStr = when {
+            s.evDistancePct != null && s.evTimePct != null -> "%.0f%% d · %.0f%% t".format(Locale.US, s.evDistancePct, s.evTimePct)
+            s.evDistancePct != null -> "%.0f%% dist".format(Locale.US, s.evDistancePct)
+            else -> "--"
+        }
+        label(c, "EV Share", inner.left, row2Y, rowSz, p.text, Paint.Align.LEFT)
+        label(c, evShareStr, inner.right, row2Y, rowSz * 1.02f, GREEN, Paint.Align.RIGHT)
+
+        val barTop = inner.bottom - h * 0.14f
+        val barBot = inner.bottom
+        val barRad = (barBot - barTop) * 0.5f
+        fill.color = p.panel
+        rect.set(inner.left, barTop, inner.right, barBot)
+        c.drawRoundRect(rect, barRad, barRad, fill)
+        val evFrac = ((s.evDistancePct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+        if (evFrac > 0.01f) {
+            fill.color = GREEN
+            rect.set(inner.left, barTop, inner.left + inner.width * evFrac, barBot)
+            c.drawRoundRect(rect, barRad, barRad, fill)
+        }
+    }
+
+    private fun drawSocBrakeCard(c: Canvas, box: Box, s: HybridTelemetryState, p: Palette, compact: Boolean) {
+        val bCol = brakeColor(s.brake, p)
+        drawPanelCard(c, box, accent = if (s.brake != BrakeState.NONE) bCol else socColor(s.socPct, p), p = p)
+        val padX = box.width * 0.055f
+        val padY = box.height * (if (compact) 0.10f else 0.12f)
+        val inner = Box(box.left + padX, box.top + padY, box.right - padX, box.bottom - padY)
+        val h = inner.height
+
+        val headSz = minOf(h * (if (compact) 0.18f else 0.22f), inner.width * 0.058f)
+        val headY = inner.top + headSz * 0.9f
+        label(c, "HV SOC ${num(s.socPct, 0, "%")}", inner.left, headY, headSz, socColor(s.socPct, p), Paint.Align.LEFT)
+        val packSub = buildString {
+            s.hvBattery.deltaV?.let { append("ΔV %.2fV".format(Locale.US, it)) }
+            s.temps.hvMaxC?.let {
+                if (isNotEmpty()) append(" · ")
+                append("%.0f°C".format(Locale.US, it))
+            }
+        }.ifEmpty { "--" }
+        label(c, packSub, inner.right, headY, headSz * 0.90f, p.dim, Paint.Align.RIGHT)
+
+        val barTop = inner.top + h * 0.35f
+        val barBot = barTop + h * 0.14f
+        val barRad = (barBot - barTop) * 0.5f
+        fill.color = p.panel
+        rect.set(inner.left, barTop, inner.right, barBot)
+        c.drawRoundRect(rect, barRad, barRad, fill)
+        val socFrac = ((s.socPct ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+        if (socFrac > 0.01f) {
+            fill.color = socColor(s.socPct, p)
+            rect.set(inner.left, barTop, inner.left + inner.width * socFrac, barBot)
+            c.drawRoundRect(rect, barRad, barRad, fill)
+        }
+
+        val botTop = inner.top + h * 0.62f
+        val botBot = inner.bottom
+        val botMidY = (botTop + botBot) * 0.5f
+        val brakeLabel = when (s.brake) {
+            BrakeState.NONE -> "COAST"
+            BrakeState.REGEN -> "REGEN"
+            BrakeState.FRICTION -> "FRICTION"
+        }
+        val pillCol = if (s.brake == BrakeState.NONE) p.dim else bCol
+        val pillSz = minOf(h * 0.20f, inner.width * 0.055f)
+        val pillW = text.apply { textSize = pillSz }.measureText(brakeLabel) + pillSz * 1.15f
+        drawPill(c, inner.left + pillW * 0.52f, botMidY, brakeLabel, pillSz, pillCol, p)
+
+        val pipsLeft = (inner.left + pillW * 1.12f + 8f).coerceAtMost(inner.right - 40f)
+        drawBrakePips(c, pipsLeft, botTop + (botBot - botTop) * 0.15f, inner.right - pipsLeft, botBot - (botBot - botTop) * 0.15f, s.brakeHistory, p)
     }
 
     private fun drawPowerFlowCenter(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette, compact: Boolean) {
@@ -221,15 +360,7 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
         val headerY = b.top + h * (if (compact) 0.075f else 0.062f)
         val badgeTextSize = minOf(h * (if (compact) 0.074f else 0.056f), w * 0.048f)
 
-        var leftEnd = b.left
-        s.shiftGear?.let { gear ->
-            val gearCol = if (gear == "D" || gear == "B") GREEN else CYAN
-            val gearW = text.apply { textSize = badgeTextSize }.measureText(gear) + badgeTextSize * 1.15f
-            val cx = b.left + gearW * 0.52f
-            drawPill(c, cx, headerY, gear, badgeTextSize, gearCol, p)
-            leftEnd = cx + gearW * 0.52f
-        }
-
+        val leftEnd = b.left
         val warmLabel = s.warmup?.label ?: "--"
         val warmCol = if (s.warmup != null && s.warmup!!.ordinal >= 4) GREEN else YELLOW
         val warmW = text.apply { textSize = badgeTextSize }.measureText(warmLabel) + badgeTextSize * 1.15f
@@ -843,40 +974,41 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
         stroke.strokeWidth = 1.2f
         c.drawRoundRect(rect, b.height * 0.28f, b.height * 0.28f, stroke)
 
-        val nowFuel = when {
-            s.instantL100 != null -> "NOW ${"%.1f".format(Locale.US, s.instantL100)} L/100"
-            s.fuelLph != null -> "IDLE ${"%.1f".format(Locale.US, s.fuelLph)} L/h"
-            else -> "NOW -- L/100"
-        }
-        val cells = if (compact) {
+        val cells: List<Pair<String, Int>> = if (compact) {
             listOf(
-                nowFuel,
-                "FUEL " + num(s.fuelLevelL, 1, "L"),
-                "COOL " + num(s.temps.coolantC, 0, "°C"),
+                ("AVG " + num(s.avgL100, 1, "L/100")) to p.text,
+                ("FUEL " + num(s.fuelLevelL, 1, "L")) to p.text,
+                ("COOL ${num(s.temps.coolantC, 0, "°")} · OIL ${num(s.temps.oilC, 0, "°")}") to p.text,
             )
         } else {
             val rangeStr = s.estimatedRangeKm?.let { " · ~%.0fkm".format(Locale.US, it) } ?: ""
-            val gearOr12v = s.shiftGear?.let { "GEAR $it" } ?: ("12V " + num(s.auxVolts, 1, "V"))
+            val rightCell = if (s.tpms.lowPressureAlert && s.tpms.minPressureBar != null) {
+                val minThr = s.tpms.tires.mapNotNull { it.thresholdBar }.minOrNull() ?: 1.91
+                val col = if (s.tpms.minPressureBar!! <= minThr) RED else YELLOW
+                ("TIRE %.2f bar".format(Locale.US, s.tpms.minPressureBar)) to col
+            } else {
+                ("12V " + num(s.auxVolts, 1, "V")) to (if (s.dcdcActive == false) RED else GREEN)
+            }
             listOf(
-                nowFuel,
-                "AVG " + num(s.avgL100, 1, "L/100"),
-                "FUEL " + num(s.fuelLevelL, 1, "L") + rangeStr,
-                "COOL " + num(s.temps.coolantC, 0, "°C"),
-                gearOr12v,
+                ("AVG " + num(s.avgL100, 1, "L/100")) to p.text,
+                ("TRIP " + "%.1f km".format(Locale.US, s.tripKm)) to p.text,
+                ("FUEL " + num(s.fuelLevelL, 1, "L") + rangeStr) to AQUA,
+                ("COOL ${num(s.temps.coolantC, 0, "°")} · OIL ${num(s.temps.oilC, 0, "°")}") to p.text,
+                rightCell,
             )
         }
         val linkReserve = b.height * 0.90f
         val cellW = (b.width - linkReserve) / cells.size
         val baseSize = minOf(b.height * 0.42f, cellW * 0.135f)
         text.textSize = baseSize
-        val widest = cells.maxOfOrNull { text.measureText(it) } ?: 0f
+        val widest = cells.maxOfOrNull { text.measureText(it.first) } ?: 0f
         val textSize = if (widest > cellW * 0.88f && widest > 1f) {
             baseSize * (cellW * 0.88f / widest)
         } else {
             baseSize
         }
-        cells.forEachIndexed { i, value ->
-            label(c, value, b.left + cellW * (i + 0.5f), b.centerY + b.height * 0.16f, textSize, p.text)
+        cells.forEachIndexed { i, (value, color) ->
+            label(c, value, b.left + cellW * (i + 0.5f), b.centerY + b.height * 0.16f, textSize, color)
         }
         fill.color = when (s.link) {
             LinkState.LIVE -> GREEN
@@ -1084,12 +1216,9 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
     }
 
     private fun drawDriveCompact(c: Canvas, b: Box, s: HybridTelemetryState, p: Palette, heroMode: DriveHeroMode) {
-        val topH = b.height * 0.58f
+        val topH = b.height * 0.59f
         val topBottom = b.top + topH
-
-        val brakeW = minOf(b.width * 0.24f, topH * 0.58f)
-        val brakeLeft = b.right - brakeW
-        val centerBox = Box(b.left, b.top, (brakeLeft - b.width * 0.02f).coerceAtLeast(b.left + 120f), topBottom)
+        val centerBox = Box(b.left, b.top, b.right, topBottom)
 
         when (heroMode) {
             DriveHeroMode.POWER_FLOW -> drawPowerFlowCenter(c, centerBox, s, p, compact = true)
@@ -1098,16 +1227,16 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
                 val maxW = centerBox.width
                 val (heroTitle, unitTxt, heroColor) = when {
                     s.evMode -> Triple("EV", "0.0 L/100", GREEN)
-                    s.instantL100 != null -> Triple("%.1f".format(Locale.US, s.instantL100), "L/100km", p.text)
-                    s.fuelLph != null -> Triple("%.2f".format(Locale.US, s.fuelLph), "L/h", AQUA)
-                    else -> Triple("--", "L/100km", p.dim)
+                    s.avgL100 != null -> Triple("%.1f".format(Locale.US, s.avgL100), "L/100 AVG", p.text)
+                    else -> Triple("--", "L/100 AVG", p.dim)
                 }
-                label(c, heroTitle, cx, b.top + topH * 0.36f, minOf(topH * 0.36f, maxW * 0.32f), heroColor)
-                label(c, "$unitTxt · AVG ${num(s.avgL100, 1, "L/100")}", cx, b.top + topH * 0.56f, minOf(topH * 0.105f, maxW * 0.072f), p.text)
-                label(c, "FUEL ${num(s.fuelLevelL, 1, "L")} · EV ${pct(s.evDistancePct)}", cx, b.top + topH * 0.76f, minOf(topH * 0.10f, maxW * 0.068f), AQUA)
+                label(c, heroTitle, cx, b.top + topH * 0.36f, minOf(topH * 0.36f, maxW * 0.28f), heroColor)
+                label(c, "$unitTxt · EV ${pct(s.evDistancePct)}", cx, b.top + topH * 0.56f, minOf(topH * 0.105f, maxW * 0.068f), p.text)
+                val rangeStr = s.estimatedRangeKm?.let { " · ~%.0f km".format(Locale.US, it) } ?: ""
+                label(c, "FUEL ${num(s.fuelLevelL, 1, "L")}$rangeStr", cx, b.top + topH * 0.76f, minOf(topH * 0.10f, maxW * 0.065f), AQUA)
                 val spd = s.speedKmh?.let { "%.0f km/h".format(Locale.US, it) } ?: "-- km/h"
                 val warm = s.warmup?.let { " · ${it.label}" } ?: ""
-                label(c, "$spd$warm", cx, b.top + topH * 0.94f, minOf(topH * 0.098f, maxW * 0.070f), p.dim)
+                label(c, "$spd$warm", cx, b.top + topH * 0.94f, minOf(topH * 0.098f, maxW * 0.066f), p.dim)
             }
             DriveHeroMode.EFFICIENCY -> {
                 val cx = centerBox.centerX
@@ -1122,39 +1251,20 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
                     s.iceThermalEffPct != null -> iceColor(s, p)
                     else -> p.dim
                 }
-                label(c, heroTitle, cx, b.top + topH * 0.38f, minOf(topH * 0.38f, maxW * 0.34f), heroColor)
-                label(c, "AVG ${pct(s.tripIceThermalEffPct)} · SYS ${pct(s.tripHybridThermalEffPct)}", cx, b.top + topH * 0.57f, minOf(topH * 0.105f, maxW * 0.072f), p.text)
-                label(c, "R ${energy(s.regenBrakeWh)} · E ${energy(s.engineChargeWh)}", cx, b.top + topH * 0.76f, minOf(topH * 0.098f, maxW * 0.068f), AQUA)
+                label(c, heroTitle, cx, b.top + topH * 0.38f, minOf(topH * 0.38f, maxW * 0.30f), heroColor)
+                label(c, "AVG ${pct(s.tripIceThermalEffPct)} · SYS ${pct(s.tripHybridThermalEffPct)}", cx, b.top + topH * 0.57f, minOf(topH * 0.105f, maxW * 0.068f), p.text)
+                label(c, "R ${energy(s.regenBrakeWh)} · E ${energy(s.engineChargeWh)}", cx, b.top + topH * 0.76f, minOf(topH * 0.098f, maxW * 0.064f), AQUA)
                 val spd = s.speedKmh?.let { "%.0f km/h".format(Locale.US, it) } ?: "-- km/h"
                 val warm = s.warmup?.let { " · ${it.label}" } ?: ""
-                label(c, "$spd$warm", cx, b.top + topH * 0.94f, minOf(topH * 0.098f, maxW * 0.070f), p.dim)
+                label(c, "$spd$warm", cx, b.top + topH * 0.94f, minOf(topH * 0.098f, maxW * 0.066f), p.dim)
             }
         }
 
-        val brakeCx = brakeLeft + brakeW * 0.5f
-        val radius = minOf(brakeW * 0.28f, topH * 0.15f)
-        label(c, "BRAKE", brakeCx, b.top + topH * 0.11f, topH * 0.085f, p.dim)
-        fill.color = brakeColor(s.brake, p)
-        c.drawCircle(brakeCx, b.top + topH * 0.36f, radius, fill)
-        stroke.color = p.border
-        stroke.strokeWidth = 1.4f
-        c.drawCircle(brakeCx, b.top + topH * 0.36f, radius, stroke)
-        drawBrakePips(c, brakeLeft, topBottom - topH * 0.28f, brakeW, topBottom - topH * 0.04f, s.brakeHistory, p)
-
-        val botTop = topBottom + b.height * 0.02f
-        val botH = b.bottom - botTop
-        val barTop = botTop + botH * 0.16f
-        val barBottom = b.bottom - botH * 0.17f
-        val colW = b.width / 3f
-        val barW = minOf(colW * 0.42f, 56f)
-        val titleY = botTop + botH * 0.11f
-        val titleSize = botH * 0.11f
-        val valSize = botH * 0.12f
-
-        val hv = ((s.hvKw ?: 0.0) / HV_MAX_KW).toFloat().coerceIn(-1f, 1f)
-        labeledPowerBar(c, "ICE", num(s.iceKw, 0, "kW"), b.left + colW * 0.5f - barW * 0.5f, barTop, barW, barBottom, 0f, ((s.iceKw ?: 0.0) / ICE_MAX_KW).toFloat(), iceColor(s, p), titleY, b.bottom, titleSize, valSize, p, zeroLine = false)
-        labeledPowerBar(c, "HV", num(s.hvKw, 0, "kW"), b.left + colW * 1.5f - barW * 0.5f, barTop, barW, barBottom, 0.5f, 0.5f + hv / 2, hvColor(hv), titleY, b.bottom, titleSize, valSize, p, zeroLine = true)
-        labeledPowerBar(c, "SOC", num(s.socPct, 0, "%"), b.left + colW * 2.5f - barW * 0.5f, barTop, barW, barBottom, 0f, ((s.socPct ?: 0.0) / 100.0).toFloat(), socColor(s.socPct, p), titleY, b.bottom, titleSize, valSize, p, zeroLine = false)
+        val botTop = topBottom + b.height * 0.025f
+        val gap = b.width * 0.025f
+        val cardW = (b.width - gap) * 0.5f
+        drawEnergyRecoveryCard(c, Box(b.left, botTop, b.left + cardW, b.bottom), s, p, compact = true)
+        drawSocBrakeCard(c, Box(b.right - cardW, botTop, b.right, b.bottom), s, p, compact = true)
     }
 
     private fun labeledPowerBar(
