@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,6 +48,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.obd.DriveHeroMode
 import com.tomwi.hybriddash.render.DashView
+import com.tomwi.hybriddash.render.SurfaceSprites
 import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
 
 private enum class AutoSurfacePreset(val label: String, val aspectRatio: Float, val detail: String) {
@@ -67,7 +69,8 @@ fun AutoPreviewScreen(
     onSelectHeroMode: (DriveHeroMode) -> Unit,
     onClose: () -> Unit,
 ) {
-    val renderer = remember { TelemetryCanvasRenderer() }
+    val context = LocalContext.current
+    val renderer = remember(context) { TelemetryCanvasRenderer(SurfaceSprites.load(context.resources)) }
     var canvasView by rememberSaveable { mutableStateOf(DashView.DRIVE) }
     var preset by rememberSaveable { mutableStateOf(AutoSurfacePreset.COROLLA_WIDE) }
     var darkPreview by rememberSaveable { mutableStateOf(true) }
@@ -76,7 +79,7 @@ fun AutoPreviewScreen(
     BackHandler(onBack = onClose)
 
     val view = LocalView.current
-    val activity = LocalContext.current as? Activity
+    val activity = context as? Activity
 
     DisposableEffect(activity, view) {
         val window = activity?.window
@@ -98,112 +101,125 @@ fun AutoPreviewScreen(
             .fillMaxSize()
             .background(Color(0xFF040608)),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            val surfaceModifier = if (preset.aspectRatio <= 0f) {
-                Modifier.fillMaxSize()
-            } else {
-                val containerRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else preset.aspectRatio
-                val fitted = if (containerRatio > preset.aspectRatio) {
-                    Modifier.fillMaxHeight().aspectRatio(preset.aspectRatio)
-                } else {
-                    Modifier.fillMaxWidth().aspectRatio(preset.aspectRatio)
-                }
-                fitted.border(1.dp, CockpitColors.Border)
-            }
-
-            Canvas(
-                modifier = surfaceModifier.clickable {
-                    canvasView = if (canvasView == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
-                },
-            ) {
-                drawIntoCanvas {
-                    renderer.draw(
-                        it.nativeCanvas,
-                        Rect(0, 0, size.width.toInt(), size.height.toInt()),
-                        state,
-                        canvasView,
-                        dark = darkPreview,
-                        heroMode = heroMode,
-                    )
-                }
-            }
-        }
-
-        if (showControls) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = CockpitColors.Surface.copy(alpha = 0.88f),
-                    border = BorderStroke(1.dp, CockpitColors.Border),
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (showControls) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = CockpitColors.Surface.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, CockpitColors.Border),
                     ) {
-                        PreviewControlPill(
-                            label = if (canvasView == DashView.DRIVE) "Drive" else "Thermal",
-                            selected = canvasView == DashView.THERMAL,
-                            accent = CockpitColors.Cyan,
-                            onClick = {
-                                canvasView = if (canvasView == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
-                            },
-                        )
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                DashView.DRIVE to "Drive",
+                                DashView.BATTERY to "Battery",
+                                DashView.THERMAL to "Thermal",
+                            ).forEach { (tabView, label) ->
+                                PreviewControlPill(
+                                    label = label,
+                                    selected = canvasView == tabView,
+                                    accent = CockpitColors.Cyan,
+                                    onClick = { canvasView = tabView },
+                                )
+                            }
 
-                        DriveHeroMode.entries.forEach { mode ->
+                            DriveHeroMode.entries.forEach { mode ->
+                                PreviewControlPill(
+                                    label = mode.label,
+                                    selected = canvasView == DashView.DRIVE && heroMode == mode,
+                                    accent = CockpitColors.Emerald,
+                                    onClick = {
+                                        onSelectHeroMode(mode)
+                                        canvasView = DashView.DRIVE
+                                    },
+                                )
+                            }
+
                             PreviewControlPill(
-                                label = mode.label,
-                                selected = heroMode == mode,
-                                accent = CockpitColors.Emerald,
-                                onClick = { onSelectHeroMode(mode) },
+                                label = preset.label,
+                                selected = true,
+                                accent = CockpitColors.Amber,
+                                onClick = {
+                                    val all = AutoSurfacePreset.entries
+                                    preset = all[(preset.ordinal + 1) % all.size]
+                                },
+                            )
+
+                            PreviewControlPill(
+                                label = if (darkPreview) "Night" else "Day",
+                                selected = !darkPreview,
+                                accent = CockpitColors.ColdBlue,
+                                onClick = { darkPreview = !darkPreview },
+                            )
+
+                            PreviewControlPill(
+                                label = "Hide Bar",
+                                selected = false,
+                                accent = CockpitColors.TextSecondary,
+                                onClick = { showControls = false },
+                            )
+
+                            PreviewControlPill(
+                                label = "Exit",
+                                selected = true,
+                                accent = CockpitColors.Red,
+                                onClick = onClose,
                             )
                         }
+                    }
+                }
+            }
 
-                        PreviewControlPill(
-                            label = preset.label,
-                            selected = true,
-                            accent = CockpitColors.Amber,
-                            onClick = {
-                                val all = AutoSurfacePreset.entries
-                                preset = all[(preset.ordinal + 1) % all.size]
-                            },
-                        )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val surfaceModifier = if (preset.aspectRatio <= 0f) {
+                    Modifier.fillMaxSize()
+                } else {
+                    val containerRatio = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else preset.aspectRatio
+                    val fitted = if (containerRatio > preset.aspectRatio) {
+                        Modifier.fillMaxHeight().aspectRatio(preset.aspectRatio)
+                    } else {
+                        Modifier.fillMaxWidth().aspectRatio(preset.aspectRatio)
+                    }
+                    fitted.border(1.dp, CockpitColors.Border)
+                }
 
-                        PreviewControlPill(
-                            label = if (darkPreview) "Night" else "Day",
-                            selected = !darkPreview,
-                            accent = CockpitColors.ColdBlue,
-                            onClick = { darkPreview = !darkPreview },
-                        )
-
-                        PreviewControlPill(
-                            label = "Hide Bar",
-                            selected = false,
-                            accent = CockpitColors.TextSecondary,
-                            onClick = { showControls = false },
-                        )
-
-                        PreviewControlPill(
-                            label = "Exit",
-                            selected = true,
-                            accent = CockpitColors.Red,
-                            onClick = onClose,
+                Canvas(
+                    modifier = surfaceModifier.clickable {
+                        val all = DashView.entries
+                        canvasView = all[(canvasView.ordinal + 1) % all.size]
+                    },
+                ) {
+                    drawIntoCanvas {
+                        renderer.draw(
+                            it.nativeCanvas,
+                            Rect(0, 0, size.width.toInt(), size.height.toInt()),
+                            state,
+                            canvasView,
+                            dark = darkPreview,
+                            heroMode = heroMode,
                         )
                     }
                 }
             }
-        } else {
+        }
+
+        if (!showControls) {
             PreviewControlPill(
                 label = "Controls",
                 selected = false,

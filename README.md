@@ -6,26 +6,36 @@ Real-time OBD-II telemetry dashboard, trip analyzer, and Android Auto companion 
 
 ---
 
-## Screenshots (`v0.7.5`)
+## Screenshots (`v0.8.0`)
 
 <table>
   <tr>
     <td align="center"><b>Dashboard — Cockpit</b></td>
     <td align="center"><b>HV Battery Pack &amp; TPMS</b></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/cockpit.png" alt="Dashboard Cockpit" width="320" /></td>
-    <td><img src="docs/screenshots/battery.png" alt="HV Battery Health and TPMS" width="320" /></td>
-  </tr>
-  <tr>
     <td align="center"><b>Custom &amp; Advanced Tiles</b></td>
-    <td align="center"><b>Android Auto Widescreen Preview</b></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/custom-advanced.png" alt="Custom and Advanced Dashboard Tiles" width="320" /></td>
-    <td><img src="docs/screenshots/auto-view.png" alt="Android Auto Widescreen Preview" width="480" /></td>
+    <td><img src="docs/screenshots/cockpit.png" alt="Dashboard Cockpit" width="260" /></td>
+    <td><img src="docs/screenshots/battery.png" alt="HV Battery Health and TPMS" width="260" /></td>
+    <td><img src="docs/screenshots/custom-advanced.png" alt="Custom and Advanced Dashboard Tiles" width="260" /></td>
   </tr>
 </table>
+
+<table>
+  <tr>
+    <td align="center"><b>Android Auto — Drive (Power Flow)</b></td>
+    <td align="center"><b>Android Auto — Battery &amp; TPMS</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/auto-view.png" alt="Android Auto Drive View" width="420" /></td>
+    <td><img src="docs/screenshots/auto-battery.png" alt="Android Auto Battery and TPMS View" width="420" /></td>
+  </tr>
+</table>
+
+<p align="center">
+  <b>Android Auto — Thermal &amp; Diagnostics</b><br />
+  <img src="docs/screenshots/auto-thermal.png" alt="Android Auto Thermal View" width="540" />
+</p>
 
 ---
 
@@ -47,7 +57,7 @@ Real-time OBD-II telemetry dashboard, trip analyzer, and Android Auto companion 
 - **Automatic Trip Logging & Map Replay:** Records 1 Hz trips locally in SQLite with automatic car-off pause/finalize, optional **Continue Trip** resumption across short stops, JSON/CSV export, and an interactive OpenStreetMap trip viewer (`Offline`/cached tiles, zoom & pan).
 - **Offline Demo & Replay:** Includes an offline **Recorded Drive** playback option (using real M20A-FXS telemetry with anonymized synthetic GPS coordinates).
 - **Read-Only PID Discovery (`Capture` Tab):** Preset sweeps for diagnostic extras, HV battery registers, TPMS Mode 21 discovery, 12 V/DC-DC snapshots, and read-only Body/Comfort register inspection, exporting JSON/CSV reports.
-- **Android Auto & In-App Updates:** `personal` flavor renders a Glance/CarApp widescreen dashboard on Android Auto head units (and an interactive `Auto View` preview on phone); **Adapter -> App Updates** checks GitHub Releases for new APKs.
+- **Android Auto & In-App Updates:** `personal` flavor renders the full widescreen dashboard on Android Auto head units with three switchable views (**Drive**, **Battery & TPMS**, and **Thermal**), hardware power-split graphics, `Max Charge`/`Max Assist` battery limits, and on-screen **Mode** (`Power Flow` / `Economy` / `Efficiency`) & **Reconnect** actions (plus an interactive `Auto View` preview on phone); **Adapter -> App Updates** checks GitHub Releases for new APKs.
 
 ---
 

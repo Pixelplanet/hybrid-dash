@@ -26,6 +26,7 @@ import com.tomwi.hybriddash.HybridApp
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.obd.DriveHeroMode
 import com.tomwi.hybriddash.render.DashView
+import com.tomwi.hybriddash.render.SurfaceSprites
 import com.tomwi.hybriddash.render.TelemetryCanvasRenderer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -55,7 +56,7 @@ class HybridCarAppService : CarAppService() {
 /** Full-surface gauge dashboard. The template only contributes the action strip. */
 class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback, DefaultLifecycleObserver {
     private val app = carContext.applicationContext as HybridApp
-    private val renderer = TelemetryCanvasRenderer()
+    private val renderer = TelemetryCanvasRenderer(SurfaceSprites.load(carContext.resources))
     private var surface: Surface? = null
     private var bounds = Rect()
     private var visibleArea = Rect()
@@ -86,11 +87,32 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
     }
 
     override fun onGetTemplate(): Template {
+        val nextViewTitle = when (view) {
+            DashView.DRIVE -> "Battery"
+            DashView.BATTERY -> "Thermal"
+            DashView.THERMAL -> "Drive"
+        }
         val toggle = Action.Builder()
-            .setTitle(if (view == DashView.DRIVE) "Thermal" else "Drive")
+            .setTitle(nextViewTitle)
             .setOnClickListener {
-                view = if (view == DashView.DRIVE) DashView.THERMAL else DashView.DRIVE
+                view = when (view) {
+                    DashView.DRIVE -> DashView.BATTERY
+                    DashView.BATTERY -> DashView.THERMAL
+                    DashView.THERMAL -> DashView.DRIVE
+                }
                 render()
+                invalidate()
+            }
+            .build()
+        val cycleHero = Action.Builder()
+            .setTitle("Mode")
+            .setOnClickListener {
+                val modes = DriveHeroMode.entries
+                val current = app.settings.config.value.driveHeroMode
+                val next = modes[(modes.indexOf(current) + 1) % modes.size]
+                app.settings.setDriveHeroMode(next)
+                view = DashView.DRIVE
+                render(heroMode = next)
                 invalidate()
             }
             .build()
@@ -102,7 +124,7 @@ class HybridCarScreen(carContext: CarContext) : Screen(carContext), SurfaceCallb
             }
             .build()
         return NavigationTemplate.Builder()
-            .setActionStrip(ActionStrip.Builder().addAction(toggle).addAction(reconnect).build())
+            .setActionStrip(ActionStrip.Builder().addAction(toggle).addAction(cycleHero).addAction(reconnect).build())
             .build()
     }
 

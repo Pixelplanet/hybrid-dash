@@ -13,10 +13,11 @@ class TemplateConstraintsTest {
         assertNotNull(NavigationTemplate.Builder().setActionStrip(ActionStrip.Builder().addAction(action).build()).build())
     }
 
-    @Test fun `navigation template accepts view toggle and reconnect actions`() {
-        val toggle = Action.Builder().setTitle("Thermal").setOnClickListener { }.build()
+    @Test fun `navigation template accepts view toggle, mode cycle, and reconnect actions`() {
+        val toggle = Action.Builder().setTitle("Battery").setOnClickListener { }.build()
+        val mode = Action.Builder().setTitle("Mode").setOnClickListener { }.build()
         val reconnect = Action.Builder().setTitle("Reconnect").setOnClickListener { }.build()
-        val strip = ActionStrip.Builder().addAction(toggle).addAction(reconnect).build()
+        val strip = ActionStrip.Builder().addAction(toggle).addAction(mode).addAction(reconnect).build()
         assertNotNull(NavigationTemplate.Builder().setActionStrip(strip).build())
     }
 }

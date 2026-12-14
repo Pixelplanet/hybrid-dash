@@ -4,11 +4,16 @@ import android.graphics.Canvas
 import com.tomwi.hybriddash.core.domain.model.BrakeEvent
 import com.tomwi.hybriddash.core.domain.model.BrakeState
 import com.tomwi.hybriddash.core.domain.model.BsfcBand
+import com.tomwi.hybriddash.core.domain.model.DiagnosticExtras
+import com.tomwi.hybriddash.core.domain.model.HvBatteryBlock
+import com.tomwi.hybriddash.core.domain.model.HvBatteryHealth
 import com.tomwi.hybriddash.core.domain.model.HybridTelemetryState
 import com.tomwi.hybriddash.core.domain.model.LinkState
 import com.tomwi.hybriddash.core.domain.model.PowerFlow
 import com.tomwi.hybriddash.core.domain.model.PowerMode
 import com.tomwi.hybriddash.core.domain.model.Temperatures
+import com.tomwi.hybriddash.core.domain.model.TpmsState
+import com.tomwi.hybriddash.core.domain.model.TpmsTire
 import com.tomwi.hybriddash.core.domain.model.WarmupStage
 import com.tomwi.hybriddash.obd.DriveHeroMode
 import org.junit.Assert.assertEquals
@@ -74,6 +79,53 @@ class TelemetryCanvasRendererTest {
             auxCurrentA = 1.8,
             dcdcActive = true,
             hvFanPct = 20.0,
+            shiftGear = "D",
+            hvBattery = HvBatteryHealth(
+                blocks = List(10) { i ->
+                    val cells = if (i in 2..6) 24 else 12
+                    val norm = 15.9 + i * 0.01
+                    HvBatteryBlock(
+                        index = i + 1,
+                        cellCount = cells,
+                        voltageV = norm * (if (cells == 24) 2.0 else 1.0),
+                        perCellV = norm / 12.0,
+                        normalized12CellV = norm,
+                        resistanceMOhm = 22.0,
+                    )
+                },
+                totalCells = 180,
+                minBlockIndex = 1,
+                maxBlockIndex = 10,
+                minNorm12CellV = 15.9,
+                maxNorm12CellV = 15.99,
+                deltaV = 0.09,
+                avgResistanceMOhm = 22.0,
+                maxResistanceMOhm = 23.0,
+                maxChargeKw = -26.9,
+                maxDischargeKw = 20.6,
+                socMinPct = 46.5,
+                socMaxPct = 62.5,
+                intakeAirC = 14.3,
+                packTemp1C = 20.8,
+                packTemp2C = 22.3,
+                packTemp3C = 20.8,
+            ),
+            tpms = TpmsState(
+                tires = listOf(
+                    TpmsTire(1, "FL (S1)", 2.29, 17.0, 1.91),
+                    TpmsTire(2, "FR (S2)", 2.28, 16.0, 1.91),
+                    TpmsTire(3, "RL (S3)", 2.28, 14.0, 1.91),
+                    TpmsTire(4, "RR (S4)", 2.03, 14.0, 1.91),
+                ),
+            ),
+            diagnostics = DiagnosticExtras(
+                ewpActualRpm = 1975.0,
+                radFanDutyPct = 0.0,
+                hfpActualKpa = 14330.0,
+                gpfDiffPKpa = 0.67,
+                hvacCompRpm = 1100.0,
+                hvacEvapC = 15.1,
+            ),
             temps = Temperatures(
                 coolantC = 87.0,
                 oilC = 92.0,
