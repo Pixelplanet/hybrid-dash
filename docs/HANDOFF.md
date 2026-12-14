@@ -12,14 +12,14 @@
 - **Windows Toolchain Notes:**
   - OS is Windows 11 with **PowerShell 5.1** (`&&` is unsupported; chain commands with `; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`).
   - **JDK 17** is at `C:\Program Files\Java\jdk-17` — always set `$env:JAVA_HOME='C:\Program Files\Java\jdk-17'` before running Gradle. Avoid invoking bare `java` on PATH (`javapath\java.EXE` can hang).
-  - **Android SDK** is at `C:\Users\tomwi\AppData\Local\Android\Sdk` (AGP 8.13.0, Kotlin 2.2.20, Gradle 8.14.3, `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`, `androidx.car.app` 1.7.0). `adb` and `emulator` are not on PATH.
+  - **Android SDK** is at `%LOCALAPPDATA%\Android\Sdk` (AGP 8.13.0, Kotlin 2.2.20, Gradle 8.14.3, `compileSdk = 36`, `targetSdk = 35`, `minSdk = 26`, `androidx.car.app` 1.7.0). `adb` and `emulator` are not on PATH.
   - **Emulator / DHU:** `.\run-emulator.bat` boots `Medium_Phone_API_36.1 -no-skin`; `.\run-dhu.bat` forwards `tcp:5277` and launches Android Auto Desktop Head Unit.
 
 ## 2. Owner & Target Vehicle Context
 
 | Topic | Decision / Measured Fact |
 | --- | --- |
-| Vehicle | **2022 Toyota Corolla Hybrid 2.0L**, E210, **M20A-FXS**, **NiMH** HV pack, VIN `SB1Z53BE00E096108` |
+| Vehicle | **2022 Toyota Corolla Hybrid 2.0L**, E210, **M20A-FXS**, **NiMH** HV pack, VIN `SB1Z53BE00E******` |
 | Adapter | **OBDLink LX** (`STN1155 V5.6.15`), Bluetooth Classic SPP only (no BLE) |
 | Application ID / Name | `com.tomwi.hybriddash` (`HybridDash Auto`) / `com.tomwi.hybriddash.pub` (`HybridDash Phone`) |
 | Distribution | GitHub Releases (`.\publish-release.bat`) for APKs + **Google Play Internal App Sharing** for stock Android Auto |

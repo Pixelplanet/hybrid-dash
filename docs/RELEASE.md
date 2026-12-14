@@ -32,7 +32,7 @@ Once you upload the first AAB to Google Play, the package name cannot be changed
 
 ```powershell
 $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
-$env:ANDROID_HOME = 'C:\Users\Tom\AppData\Local\Android\Sdk'
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 .\gradlew.bat :app:bundlePersonalRelease :app:assemblePersonalRelease :app:assemblePublicRelease --no-daemon
 ```
 

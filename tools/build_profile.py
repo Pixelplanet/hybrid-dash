@@ -215,7 +215,7 @@ SPEC = [
      "Confirmed torque/Nm-scale (0 to -175.38, ~3x MG2_TQ), not kW. Alternate for 7B0 21 48."),
 ]
 
-# Verified directly on owner's MY2022 Corolla Hybrid (SB1Z53BE00E096108, capture 2026-12-02)
+# Verified directly on owner's MY2022 Corolla Hybrid (SB1Z53BE00E******, capture 2026-12-02)
 # where OBDb either lacked the DID or targeted absent ECU 747.
 CUSTOM_COMMANDS = [
     {

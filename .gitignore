@@ -9,3 +9,6 @@ local.properties
 *.keystore
 keystore.properties
 __pycache__/
+Captured data/
+Data/
+*.apk

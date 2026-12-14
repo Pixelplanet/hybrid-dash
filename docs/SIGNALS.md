@@ -1,6 +1,6 @@
 # HybridDash Signal & Telemetry Reference (MY2022 Corolla Hybrid 2.0L)
 
-Verified against real captures on VIN `SB1Z53BE00E096108` (2022 Toyota Corolla Hybrid 2.0L, E210, M20A-FXS, NiMH HV pack) via OBDLink LX (`STN1155 V5.6.15`) in `reference/captures/`.
+Verified against real captures on VIN `SB1Z53BE00E******` (2022 Toyota Corolla Hybrid 2.0L, E210, M20A-FXS, NiMH HV pack) via OBDLink LX (`STN1155 V5.6.15`) in `reference/captures/`.
 
 - **Bus rule:** Read-only services `01`, `09`, `21`, `22` only (`ObdSafety`).
 - **Sustained poll rate:** `13.4–14.3 req/s` (`0` reconnects across 1,316 drive cycles).
@@ -123,6 +123,6 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
   - `7B0 21 07` wheel cylinder pressure → NRC `0x12` (replaced by `7B0 21 A3`)
   - `7E0 21 49` / `700 22 F19D` → unsupported
 - **HV block `ΔV` under load (observed 2026-12-04 18.54 km drive):**
-  - `reference/captures/hybriddash-trip-2-20261204-112452.json` captured `S2 -> S3 -> S4` warm-up (`64–89 °C`), odometer `26946.7 -> 26965.9 km`, `436 Wh` regen braking, `35.8%` ICE η / `43.5%` Hybrid η, and brief `ΔV` spikes up to `0.59–0.78 V` under transient load (`46%` SOC, `23 mΩ` max R).
+  - Bundled drive (`S2 -> S3 -> S4` warm-up, `64–89 °C`), odometer `26946.7 -> 26965.9 km`, `436 Wh` regen braking, `35.8%` ICE η / `43.5%` Hybrid η, and brief `ΔV` spikes up to `0.59–0.78 V` under transient load (`46%` SOC, `23 mΩ` max R).
 - **Open calibration — Cold start (`< 40 °C` coolant):**
   - Prior drives started at `50–67 °C`. Capture a cold morning start (`< 40 °C`) to verify `S1a`/`S1b`/`S2` transitions in `WarmupStageDetector.kt` and when `22 1802` HV cooling fan ramps above `0%`.

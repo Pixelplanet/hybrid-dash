@@ -77,7 +77,7 @@ polling, so an unsupported PID costs nothing after the first seconds.
 
 ## Calibration items from MY2022 car captures (2026-11-26)
 
-Captured on VIN `SB1Z53BE00E096108` with OBDLink LX (`STN1155 V5.6.15`) in `reference/captures/` (`probe-all-20261126-184241.json`, `probe-dcdc-*`, `log-20261126-185446.csv`, `log-20261126-191131.csv` + `.raw.jsonl`):
+Captured on VIN `SB1Z53BE00E******` with OBDLink LX (`STN1155 V5.6.15`) in `reference/captures/` (`probe-all-20261126-184241.json`, `probe-dcdc-*`, `log-20261126-185446.csv`, `log-20261126-191131.csv` + `.raw.jsonl`):
 
 | Item | Finding |
 | --- | --- |
