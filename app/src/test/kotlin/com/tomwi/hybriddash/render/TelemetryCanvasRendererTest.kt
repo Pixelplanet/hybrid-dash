@@ -114,8 +114,8 @@ class TelemetryCanvasRendererTest {
                 tires = listOf(
                     TpmsTire(1, "FL (S1)", 2.29, 17.0, 1.91),
                     TpmsTire(2, "FR (S2)", 2.28, 16.0, 1.91),
-                    TpmsTire(3, "RL (S3)", 2.28, 14.0, 1.91),
-                    TpmsTire(4, "RR (S4)", 2.03, 14.0, 1.91),
+                    TpmsTire(3, "RL (S4)", 2.03, 14.0, 1.91),
+                    TpmsTire(4, "RR (S3)", 2.28, 14.0, 1.91),
                 ),
             ),
             diagnostics = DiagnosticExtras(

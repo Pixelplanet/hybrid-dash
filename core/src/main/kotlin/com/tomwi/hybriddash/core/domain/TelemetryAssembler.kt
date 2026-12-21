@@ -285,8 +285,8 @@ class TelemetryAssembler(
             tires = listOf(
                 TpmsTire(1, "FL (S1)", get(TPMS_PRESSURE_1_BAR), get(TPMS_TEMP_1_C), get(TPMS_THRESHOLD_1_BAR)),
                 TpmsTire(2, "FR (S2)", get(TPMS_PRESSURE_2_BAR), get(TPMS_TEMP_2_C), get(TPMS_THRESHOLD_2_BAR)),
-                TpmsTire(3, "RL (S3)", get(TPMS_PRESSURE_3_BAR), get(TPMS_TEMP_3_C), get(TPMS_THRESHOLD_3_BAR)),
-                TpmsTire(4, "RR (S4)", get(TPMS_PRESSURE_4_BAR), get(TPMS_TEMP_4_C), get(TPMS_THRESHOLD_4_BAR)),
+                TpmsTire(3, "RL (S4)", get(TPMS_PRESSURE_4_BAR), get(TPMS_TEMP_4_C), get(TPMS_THRESHOLD_4_BAR)),
+                TpmsTire(4, "RR (S3)", get(TPMS_PRESSURE_3_BAR), get(TPMS_TEMP_3_C), get(TPMS_THRESHOLD_3_BAR)),
             ),
         )
 

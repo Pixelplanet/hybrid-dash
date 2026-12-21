@@ -116,8 +116,8 @@ class RecordedDrivePlayer(private val context: Context) {
                 tires = listOf(
                     TpmsTire(1, "FL (S1)", s.tpmsP1Bar ?: 2.293, s.tpmsT1C ?: 17.0, 1.914),
                     TpmsTire(2, "FR (S2)", s.tpmsP2Bar ?: 2.276, s.tpmsT2C ?: 16.0, 1.914),
-                    TpmsTire(3, "RL (S3)", s.tpmsP3Bar ?: 2.276, s.tpmsT3C ?: 14.0, 1.914),
-                    TpmsTire(4, "RR (S4)", s.tpmsP4Bar ?: 2.034, s.tpmsT4C ?: 14.0, 1.914),
+                    TpmsTire(3, "RL (S4)", s.tpmsP4Bar ?: 2.034, s.tpmsT4C ?: 14.0, 1.914),
+                    TpmsTire(4, "RR (S3)", s.tpmsP3Bar ?: 2.276, s.tpmsT3C ?: 14.0, 1.914),
                 ),
             )
 

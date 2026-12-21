@@ -106,7 +106,7 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
 - **TPMS (`750:2A -> 758`, verified live 2026-12-04 in `reference/captures/capture-missing_pids-20261204-103634.json` & `capture-tpms_discovery-20261204-103759.json`):**
   - Requires extended addressing `ATCEA2A` + `ATTA2A` (`ElmClient` handles this automatically per command via `ObdCommand.eax = "2A"`, then restores `ATCEA` / `ATTAF1` for standard ECUs).
   - Registered wheel sensor IDs: `21 0F` (`09E0E748` — Slot 2 / 4th sensor!), `21 10` (`09E09062`), `21 11` (`09E0E73E`), `21 12` (`09E0E6CF`), plus empty spare slot `21 13` (`00000000`).
-  - Live data frames (now active in Slow Tier): `21 30` pressures (`A2 A1 A1 93` → `2.29 / 2.28 / 2.28 / 2.03 bar`), `21 16` temperatures (`39 38 36 36` → `17 / 16 / 14 / 14 °C`), and `21 32` low-pressure thresholds (`8C 8C 8C 8C` → `1.91 bar`).
+  - Live data frames (now active in Slow Tier): `21 30` pressures (`A2 A1 A1 93` → `2.29 / 2.28 / 2.28 / 2.03 bar`), `21 16` temperatures (`39 38 36 36` → `17 / 16 / 14 / 14 °C`), and `21 32` low-pressure thresholds (`8C 8C 8C 8C` → `1.91 bar`). Toyota `750:2A` transmits wheels in clockwise order `FL (S1), FR (S2), RR (S3), RL (S4)` (confirmed 2026-12-18 via live tire inflation test; `TelemetryAssembler` maps `S4 -> RL` and `S3 -> RR`).
   - Additional decoded/observational TPMS Mode 21 registers: `21 1B` (`4080`), `21 1C` (`25`), `21 1F` (`013032313230` = ASCII `02120` ID prefix/config), `21 20` (`8001E001`), `21 31` (`0981`), `21 33` (`06` — bar/temp unit or sensor count config).
 
 ---
@@ -124,5 +124,5 @@ From `reference/captures/probe-all-20261126-184241.json` (120 answering commands
   - `7E0 21 49` / `700 22 F19D` → unsupported
 - **HV block `ΔV` under load (observed 2026-12-04 18.54 km drive):**
   - Bundled drive (`S2 -> S3 -> S4` warm-up, `64–89 °C`), odometer `26946.7 -> 26965.9 km`, `436 Wh` regen braking, `35.8%` ICE η / `43.5%` Hybrid η, and brief `ΔV` spikes up to `0.59–0.78 V` under transient load (`46%` SOC, `23 mΩ` max R).
-- **Open calibration — Cold start (`< 40 °C` coolant):**
-  - Prior drives started at `50–67 °C`. Capture a cold morning start (`< 40 °C`) to verify `S1a`/`S1b`/`S2` transitions in `WarmupStageDetector.kt` and when `22 1802` HV cooling fan ramps above `0%`.
+- **Cold start & HV cooling fan:**
+  - Cold start (`15 °C` coolant, `11 °C` oil, `8.5 °C` HV pack) verified on 2026-12-18: `WarmupStageDetector` walked `S1A -> S1B -> S2 -> S3 -> S4`, and `Wout` ramped `+14.9 -> +22.5 kW` across `8.6 -> 27.5 °C` pack temp. `22 1802` HV cooling fan remained `0%` up to `27.5 °C` (summer heat `> 30 °C` still pending).

@@ -75,8 +75,8 @@ fun TpmsCard(tpms: TpmsState) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TireMetricBox(t1, "Slot 1", alignEnd = false)
-                TireMetricBox(t3, "Slot 3", alignEnd = false)
+                TireMetricBox(t1, "FL (S1)", alignEnd = false)
+                TireMetricBox(t3, "RL (S4)", alignEnd = false)
             }
 
             // Minimal top-down chassis diagram linking left & right wheel sensors
@@ -117,8 +117,8 @@ fun TpmsCard(tpms: TpmsState) {
             }
 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TireMetricBox(t2, "Slot 2", alignEnd = true)
-                TireMetricBox(t4, "Slot 4", alignEnd = true)
+                TireMetricBox(t2, "FR (S2)", alignEnd = true)
+                TireMetricBox(t4, "RR (S3)", alignEnd = true)
             }
         }
 

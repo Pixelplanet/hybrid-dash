@@ -791,10 +791,10 @@ class TelemetryCanvasRenderer(private val sprites: SurfaceSprites? = null) {
         val rr = tires.getOrNull(3)
 
         val positions = listOf(
-            Box(grid.left, grid.top, grid.left + cardW, grid.top + cardH) to ("FL (S1)" to fl),
-            Box(grid.right - cardW, grid.top, grid.right, grid.top + cardH) to ("FR (S2)" to fr),
-            Box(grid.left, grid.bottom - cardH, grid.left + cardW, grid.bottom) to ("RL (S3)" to rl),
-            Box(grid.right - cardW, grid.bottom - cardH, grid.right, grid.bottom) to ("RR (S4)" to rr),
+            Box(grid.left, grid.top, grid.left + cardW, grid.top + cardH) to ((fl?.label ?: "FL (S1)") to fl),
+            Box(grid.right - cardW, grid.top, grid.right, grid.top + cardH) to ((fr?.label ?: "FR (S2)") to fr),
+            Box(grid.left, grid.bottom - cardH, grid.left + cardW, grid.bottom) to ((rl?.label ?: "RL (S4)") to rl),
+            Box(grid.right - cardW, grid.bottom - cardH, grid.right, grid.bottom) to ((rr?.label ?: "RR (S3)") to rr),
         )
         val minBar = tpms.minPressureBar
         val maxBar = tires.mapNotNull { it.pressureBar }.maxOrNull()
