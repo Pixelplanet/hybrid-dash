@@ -34,10 +34,17 @@ internal fun isRecordableState(state: HybridTelemetryState): Boolean {
         state.socPct != null
     if (!hasPowertrainData) return false
 
-    val stationary = (state.speedKmh ?: 0.0) < 0.5
+    val speed = state.speedKmh ?: 0.0
+    val stationary = speed < 0.5
+    val lowOrLatchedSpeed = speed < 10.0
     val iceOff = (state.iceRpm ?: 0.0) < 50.0
-    val carPowerOff = state.dcdcActive == false || (state.hvKw == null && state.socPct == null)
-    return !(stationary && iceOff && carPowerOff)
+    val dcdcOff = state.dcdcActive == false || (state.auxVolts != null && state.auxVolts!! < 12.8)
+    val hvDead = state.hvKw == null && state.socPct == null
+    val hvOpen = state.hvKw == null || kotlin.math.abs(state.hvKw!!) < 0.1
+
+    if (stationary && iceOff && (dcdcOff || hvDead)) return false
+    if (lowOrLatchedSpeed && iceOff && ((dcdcOff && hvOpen) || hvDead)) return false
+    return true
 }
 
 /** Tracks monotonic counter across multiple driving legs when a session resets to zero on reconnect. */

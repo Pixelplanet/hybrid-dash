@@ -427,4 +427,71 @@ class DomainTest {
         assertEquals(7.8, driveLaunch.powerFlow.hvToWheelsKw, 0.05)
         assertEquals(7.8, driveLaunch.powerFlow.totalWheelKw, 0.05)
     }
+
+    @Test fun `low 12V immediately clears dcdcActive and blocks latched car-off speed distance`() {
+        val assembler = TelemetryAssembler("test")
+        val stats = PollStats()
+
+        // Active driving approaching pump
+        val active = assembler.update(
+            mapOf(
+                READY_STATE to 1.0,
+                AUX_V to 14.3,
+                SPEED_KMH to 10.0,
+                ICE_RPM to 0.0,
+                HV_VOLTAGE to 250.0,
+                HV_CURRENT to 4.0,
+                HV_SOC to 54.0,
+            ),
+            nowMs = 1_000L,
+            stats = stats,
+        )
+        assertEquals(true, active.dcdcActive)
+
+        // 1 s later (within 15 s READY_STATE TTL): car turned OFF, 12 V drops below 12.8 V,
+        // HV current hits 0, and 7E8 latches 01 0D speed at 3.0 km/h
+        val shutdown = assembler.update(
+            mapOf(
+                AUX_V to 12.27,
+                SPEED_KMH to 3.0,
+                ICE_RPM to 0.0,
+                HV_VOLTAGE to 250.0,
+                HV_CURRENT to 0.0,
+            ),
+            nowMs = 2_000L,
+            stats = stats,
+        )
+        assertEquals(false, shutdown.dcdcActive)
+        val kmBefore = shutdown.tripKm
+
+        // Subsequent latched 3.0 km/h samples while powered off add zero phantom distance
+        val latched = assembler.update(
+            mapOf(
+                AUX_V to 12.16,
+                SPEED_KMH to 3.0,
+                ICE_RPM to 0.0,
+                HV_VOLTAGE to 250.0,
+                HV_CURRENT to 0.0,
+            ),
+            nowMs = 4_000L,
+            stats = stats,
+        )
+        assertEquals(false, latched.dcdcActive)
+        assertEquals(kmBefore, latched.tripKm, 0.0)
+
+        // Smart-charge float (13.5 V) with READY_STATE=1 keeps dcdcActive true
+        val smartFloat = assembler.update(
+            mapOf(
+                READY_STATE to 1.0,
+                AUX_V to 13.5,
+                SPEED_KMH to 0.0,
+                ICE_RPM to 0.0,
+                HV_VOLTAGE to 250.0,
+                HV_CURRENT to 1.5,
+            ),
+            nowMs = 5_000L,
+            stats = stats,
+        )
+        assertEquals(true, smartFloat.dcdcActive)
+    }
 }

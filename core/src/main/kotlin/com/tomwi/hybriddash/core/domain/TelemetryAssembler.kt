@@ -113,14 +113,28 @@ class TelemetryAssembler(
             null
         }
 
-        val stepKm = (speed ?: 0.0) * dtHours
-        val stepFuelL = (fuelLph ?: 0.0) * dtHours
+        val auxVolts = get(AUX_V)
+        val auxCurrentA = get(AUX_CURRENT_A)
+        val auxPowerW = if (auxVolts != null && auxCurrentA != null) auxVolts * auxCurrentA else null
+        val dcdcActive = when {
+            auxVolts != null && auxVolts < 12.8 -> false
+            else -> get(READY_STATE)?.let { it > 0.5 } ?: auxVolts?.let { it >= 13.3 }
+        }
+
         val iceOff = rpm != null && rpm < 50.0
+        val carPoweredOff = iceOff && (speed ?: 0.0) < 10.0 && (
+            (dcdcActive == false && (hvKw == null || kotlin.math.abs(hvKw) < 0.1)) ||
+                (hvKw == null && get(HV_SOC) == null)
+            )
+        val stepKm = if (carPoweredOff) 0.0 else (speed ?: 0.0) * dtHours
+        val stepFuelL = (fuelLph ?: 0.0) * dtHours
         tripKm += stepKm
-        tripTimeHours += dtHours
-        if (iceOff) {
-            evTripKm += stepKm
-            evTripTimeHours += dtHours
+        if (!carPoweredOff) {
+            tripTimeHours += dtHours
+            if (iceOff) {
+                evTripKm += stepKm
+                evTripTimeHours += dtHours
+            }
         }
         tripFuelL += stepFuelL
 
@@ -207,10 +221,6 @@ class TelemetryAssembler(
             null
         }
 
-        val auxVolts = get(AUX_V)
-        val auxCurrentA = get(AUX_CURRENT_A)
-        val auxPowerW = if (auxVolts != null && auxCurrentA != null) auxVolts * auxCurrentA else null
-        val dcdcActive = get(READY_STATE)?.let { it > 0.5 } ?: auxVolts?.let { it >= 13.3 }
         val acKw = get(AC_KW)
         val idleDcdcEstW = if ((speed ?: 0.0) < 1.0 && iceOff && dcdcActive == true && hvKw != null && hvKw > 0.0) {
             ((hvKw - (acKw ?: 0.0)).coerceAtLeast(0.0)) * 1000.0
